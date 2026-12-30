@@ -98,6 +98,10 @@
                 <div id="animationImagePreview" class="animation-image-preview" hidden></div>
                 <label class="field-label" for="animationPrompt">الحركة المطلوبة</label><textarea class="text-area" id="animationPrompt" rows="4" maxlength="700" required placeholder="مثال: The character gently turns her head toward the window and blinks once. Keep the face, hair and outfit consistent."></textarea>
                 <label class="field-label" for="animationNegativePrompt">ما الذي يجب تجنبه؟</label><textarea class="text-area compact-textarea" id="animationNegativePrompt" rows="2" maxlength="400">3d, cg, photorealistic, face distortion, extra fingers, unstable eyes, flicker, costume change</textarea>
+                <label class="field-label" for="hfAccessToken">رمز Hugging Face (عند الحاجة)</label>
+                <input class="text-input" id="hfAccessToken" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="hf_...">
+                <p class="field-hint">قد تحتاجه مساحة ZeroGPU للمصادقة. يُستخدم مباشرةً مع Hugging Face ولا يُحفظ في بيانات المشروع أو التخزين المحلي. لا ترسله في المحادثات.</p>
+                <a class="outline-link token-settings-link" href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener">إدارة رموز Hugging Face ↗</a>
                 <label class="consent-row"><input id="spaceConsent" type="checkbox" required><span>أوافق على إرسال هذه الصورة والوصف إلى مساحة Hugging Face العامة لتوليد المقطع.</span></label>
                 <button class="primary-button full-width" type="submit" id="generateAnimationButton" disabled>▶ إنشاء المقطع</button>
                 <button class="secondary-button full-width" type="button" id="cancelAnimationButton" hidden>إلغاء الطلب</button>

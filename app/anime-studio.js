@@ -26,7 +26,7 @@ let characterFile = null;
 let animationFile = null;
 let currentVideo = null;
 let activeSubmission = null;
-let gradioClient = null;
+let gradioClientModule = null;
 let toastTimer;
 
 function openDatabase() {
@@ -269,10 +269,11 @@ function findVideoUrl(output) {
 }
 
 async function loadGradioClient() {
-  if (gradioClient) return gradioClient;
+  if (gradioClientModule) return gradioClientModule;
   const module = await import(GRADIO_CLIENT_URL);
   if (!module.Client || !module.handle_file) throw new Error("تعذر تحميل موصل Gradio الرسمي.");
-  return module;
+  gradioClientModule = module;
+  return gradioClientModule;
 }
 
 async function renderVideoResult(videoInfo, prompt, inputName) {
@@ -317,8 +318,10 @@ async function runAnimation(event) {
   try {
     const { Client, handle_file } = await loadGradioClient();
     showProgress("الاتصال بمساحة AnimeGen...", "", 16);
-    client = await Client.connect(ANIME_VIDEO_SPACE.id, { events: ["data", "status"] });
-    gradioClient = client;
+    const connectOptions = { events: ["data", "status"] };
+    const hfToken = $("hfAccessToken")?.value.trim();
+    if (hfToken) connectOptions.token = hfToken;
+    client = await Client.connect(ANIME_VIDEO_SPACE.id, connectOptions);
     showProgress("رفع الصورة المرجعية إلى Hugging Face...", "", 23);
     const imagePayload = await handle_file(animationFile);
     activeSubmission = client.submit("/generate_video", [
@@ -328,6 +331,9 @@ async function runAnimation(event) {
     ]);
     for await (const message of activeSubmission) {
       if (message.type === "status") {
+        if (message.stage === "error") {
+          throw new Error(message.message || message.code || "AuthenticationError");
+        }
         const position = Number.isFinite(message.position) ? `الموقع في الصف: ${message.position + 1}` : "";
         const stage = message.stage === "pending" ? "في قائمة انتظار GPU..." :
           message.stage === "generating" ? "النموذج يعمل على تحريك اللقطة..." :
@@ -347,10 +353,16 @@ async function runAnimation(event) {
     showToast("اكتمل المقطع. راجعه قبل اعتماده في الإنتاج.");
   } catch (error) {
     const message = String(error?.message || error);
-    setAnimationStatus("تعذر التوليد", "pending");
+    const authRequired = /AuthenticationError|unauthorized|unauthorised|\\b401\\b/i.test(message);
+    const userMessage = authRequired
+      ? "تتطلب مساحة AnimeGen رمز Hugging Face للوصول إلى ZeroGPU. أدخل رمزك في حقل المصادقة ثم أعد المحاولة."
+      : message;
+    setAnimationStatus(authRequired ? "المصادقة مطلوبة" : "تعذر التوليد", "pending");
     hideProgress();
-    showToast(message.length > 180 ? `${message.slice(0, 177)}...` : message, 5200);
-    $("videoOutput").innerHTML = '<div class="video-placeholder"><span>!</span><strong>لم يكتمل توليد المقطع</strong><p>قد تكون الحصة اليومية نفدت أو المساحة غير متاحة. لم نستدعِ أي خدمة مدفوعة بديلة.</p><a href="https://huggingface.co/spaces/aidealab/AnimeGen-I2V" target="_blank" rel="noopener" class="outline-link">فتح مساحة النموذج للتحقق ↗</a></div>';
+    showToast(userMessage.length > 180 ? `${userMessage.slice(0, 177)}...` : userMessage, 5200);
+    $("videoOutput").innerHTML = authRequired
+      ? '<div class="video-placeholder"><span>!</span><strong>المصادقة مطلوبة</strong><p>رفضت مساحة AnimeGen الطلب غير المصادق عليه. أدخل رمز Hugging Face في الحقل المخصص. لا تضع الرمز في ملفات المشروع أو المحادثة؛ التطبيق لا يضيفه إلى بيانات المشروع.</p><a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener" class="outline-link">إدارة رموز Hugging Face ↗</a></div>'
+      : '<div class="video-placeholder"><span>!</span><strong>لم يكتمل توليد المقطع</strong><p>قد تكون الحصة اليومية نفدت أو المساحة غير متاحة. لم نستدعِ أي خدمة مدفوعة بديلة.</p><a href="https://huggingface.co/spaces/aidealab/AnimeGen-I2V" target="_blank" rel="noopener" class="outline-link">فتح مساحة النموذج للتحقق ↗</a></div>';
   } finally {
     activeSubmission = null;
     $("cancelAnimationButton").hidden = true;

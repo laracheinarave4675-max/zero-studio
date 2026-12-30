@@ -76,6 +76,8 @@ test("I2V UI validates consent, handles Gradio job events and saves a generated 
       static async connect(spaceId, options) {
         window.__testGradioSpace = spaceId;
         window.__testGradioEvents = options?.events || [];
+        window.__testGradioToken = options?.token || "";
+        window.__testGradioConnectCalls = (window.__testGradioConnectCalls || 0) + 1;
         return new Client();
       }
       submit(endpoint, inputs) {
@@ -117,6 +119,7 @@ test("I2V UI validates consent, handles Gradio job events and saves a generated 
   await page.locator("#animationPrompt").fill("A calm test scene with a gentle camera movement.");
   await expect(page.locator("#generateAnimationButton")).toBeDisabled();
 
+  await page.locator("#hfAccessToken").fill("hf_test_token_not_real");
   await page.locator("#spaceConsent").check();
   await expect(page.locator("#generateAnimationButton")).toBeEnabled();
   await page.locator("#generateAnimationButton").click();
@@ -125,10 +128,15 @@ test("I2V UI validates consent, handles Gradio job events and saves a generated 
   await expect(page.locator("#animationStatusPill")).toHaveText("اكتمل التوليد");
   expect(await page.evaluate(() => window.__testGradioSpace)).toBe("aidealab/AnimeGen-I2V");
   expect(await page.evaluate(() => window.__testGradioEvents)).toEqual(["data", "status"]);
+  expect(await page.evaluate(() => window.__testGradioToken)).toBe("hf_test_token_not_real");
   expect(await page.evaluate(() => window.__testGradioEndpoint)).toBe("/generate_video");
   expect(await page.evaluate(() => window.__testGradioInputs)).toBe(3);
   expect(await page.evaluate(() => window.__testGradioInputIsPromise)).toBe(false);
   expect(await page.evaluate(() => window.__testGradioInputName)).toBe("test-scene.png");
+
+  await page.locator("#generateAnimationButton").click();
+  await expect(page.locator("#animationStatusPill")).toHaveText("اكتمل التوليد");
+  expect(await page.evaluate(() => window.__testGradioConnectCalls)).toBe(2);
 
   await page.locator("#saveClipToLibraryButton").click();
   await page.locator('[data-panel="library"]').click();
@@ -137,6 +145,45 @@ test("I2V UI validates consent, handles Gradio job events and saves a generated 
 
   await page.locator('[data-panel="production"]').click();
   await expect(page.locator(".shot-row")).toHaveCount(1);
+});
+
+test("AuthenticationError is explained and does not trigger a paid fallback", async ({ page }) => {
+  const gradioMock = `
+    export async function handle_file(file) {
+      return { name: file.name, type: file.type, size: file.size };
+    }
+    export class Client {
+      static async connect() { return new Client(); }
+      submit() {
+        return {
+          cancel() {},
+          async *[Symbol.asyncIterator]() {
+            yield { type: "status", stage: "error", message: "AuthenticationError" };
+          }
+        };
+      }
+    }
+  `;
+  await page.route("https://cdn.jsdelivr.net/npm/@gradio/client@2.9.0/dist/index.min.js", route =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/javascript",
+      headers: { "access-control-allow-origin": "*" },
+      body: gradioMock
+    })
+  );
+  await page.locator('[data-panel="animation"]').click();
+  await page.locator("#animationImageInput").setInputFiles({
+    name: "auth-test.png",
+    mimeType: "image/png",
+    buffer: PNG
+  });
+  await page.locator("#animationPrompt").fill("A calm original test scene.");
+  await page.locator("#spaceConsent").check();
+  await page.locator("#generateAnimationButton").click();
+  await expect(page.locator("#videoOutput")).toContainText("المصادقة مطلوبة");
+  await expect(page.locator("#videoOutput")).toContainText("لا تضع الرمز في ملفات المشروع");
+  await expect(page.locator('#videoOutput a[href="https://huggingface.co/settings/tokens"]')).toBeVisible();
 });
 
 test("project export downloads a JSON manifest without embedding local media", async ({ page }) => {
