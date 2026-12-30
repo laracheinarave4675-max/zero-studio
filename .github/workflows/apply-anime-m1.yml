@@ -1,0 +1,79 @@
+name: Apply ZERO STUDIO Anime M1 Patch
+
+on:
+  push:
+    branches:
+      - feat/anime-studio-m1
+    paths:
+      - zero-studio-anime-migration.zip
+      - .github/workflows/apply-anime-m1.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: zero-studio-anime-m1
+  cancel-in-progress: false
+
+jobs:
+  apply-patch:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out migration branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/anime-studio-m1
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Validate and extract patch archive
+        run: |
+          python - <<'PY'
+          from pathlib import PurePosixPath
+          from zipfile import ZipFile
+          archive = "zero-studio-anime-migration.zip"
+          with ZipFile(archive) as z:
+              names = z.namelist()
+              required = {
+                  "zero-studio-anime-migration/app/index.html",
+                  "zero-studio-anime-migration/app/anime-studio.js",
+                  "zero-studio-anime-migration/app/anime-studio.css",
+                  "zero-studio-anime-migration/app/anime-studio-core.mjs",
+                  "zero-studio-anime-migration/app/sw.js",
+                  "zero-studio-anime-migration/app/manifest.webmanifest",
+                  "zero-studio-anime-migration/tests/anime-studio-core.test.mjs",
+                  "zero-studio-anime-migration/docs/ANIME_GENERATIVE_STUDIO_BLUEPRINT.md",
+                  "zero-studio-anime-migration/docs/IMPLEMENTATION_MILESTONE_M1.md",
+              }
+              missing = required - set(names)
+              if missing:
+                  raise SystemExit("Patch is incomplete: " + ", ".join(sorted(missing)))
+              for name in names:
+                  path = PurePosixPath(name)
+                  if path.is_absolute() or ".." in path.parts or not name.startswith("zero-studio-anime-migration/"):
+                      raise SystemExit("Unsafe archive path: " + name)
+              z.extractall(".")
+          PY
+
+      - name: Apply application, docs, and tests
+        run: |
+          cp -a zero-studio-anime-migration/app/. app/
+          mkdir -p docs tests
+          cp -a zero-studio-anime-migration/docs/. docs/
+          cp -a zero-studio-anime-migration/tests/. tests/
+          rm -rf zero-studio-anime-migration zero-studio-anime-migration.zip
+
+      - name: Run patch checks
+        run: |
+          node --check app/anime-studio.js
+          node --check app/anime-studio-core.mjs
+          node --test tests/anime-studio-core.test.mjs
+          git diff --check
+
+      - name: Commit and push complete migration
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/index.html app/anime-studio.js app/anime-studio.css app/anime-studio-core.mjs app/sw.js app/manifest.webmanifest docs/ANIME_GENERATIVE_STUDIO_BLUEPRINT.md docs/IMPLEMENTATION_MILESTONE_M1.md tests/anime-studio-core.test.mjs
+          git commit -m "feat: migrate ZERO STUDIO to AI anime production workspace"
+          git push origin HEAD:feat/anime-studio-m1
