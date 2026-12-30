@@ -27,7 +27,7 @@ jobs:
 
       - name: Reassemble archive and verify checksum
         run: |
-          cat m1-patch-parts/part-*.b64 | tr -d '\\n' | base64 --decode > zero-studio-anime-migration.zip
+          cat m1-patch-parts/part-*.b64 | tr -d '\n' | base64 --decode > zero-studio-anime-migration.zip
           echo "7db6aabff247ef0310b4ac1b0600e6c4bcf7f8f0  zero-studio-anime-migration.zip" | sha1sum --check
 
       - name: Validate and extract patch archive
