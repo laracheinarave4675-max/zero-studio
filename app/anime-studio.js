@@ -3,9 +3,6 @@ import {
   ANIME_IMAGE_SPACE,
   ANIME_VIDEO_SPACE,
   validateAnimationRequest,
-  extractGradioImageOutput,
-  extractGradioVideoOutput,
-  resolveGradioFileUrl,
   makeId,
   makeProjectManifest
 } from "./anime-studio-core.mjs";
@@ -15,7 +12,7 @@ const DB_NAME = "zero-studio-anime-library";
 const DB_VERSION = 1;
 const ASSET_STORE = "assets";
 const META_KEY = "zero-studio-anime-project-v1";
-const GRADIO_CLIENT_URL = "https://cdn.jsdelivr.net/npm/@gradio/client@2.9.0/dist/index.min.js";
+const GENERATION_API = "./api/anime-generation";
 
 let state = {
   projectName: "مشروع جديد",
@@ -30,8 +27,6 @@ let currentVideo = null;
 let currentImage = null;
 let activeSubmission = null;
 let activeImageSubmission = null;
-let hfSessionToken = "";
-let gradioClientModule = null;
 let toastTimer;
 
 function openDatabase() {
@@ -239,25 +234,10 @@ function setAnimationFile(file) {
   updateAnimationButton();
 }
 
-function currentHfToken() {
-  return hfSessionToken || $("hfAccessToken")?.value.trim() || $("hfImageAccessToken")?.value.trim() || "";
-}
-
-function syncHfToken(sourceId) {
-  const source = $(sourceId);
-  hfSessionToken = source?.value.trim() || "";
-  for (const id of ["hfAccessToken", "hfImageAccessToken"]) {
-    const field = $(id);
-    if (field && field !== source) field.value = hfSessionToken;
-  }
-  updateImageButton();
-  updateAnimationButton();
-}
-
 function updateImageButton() {
   const prompt = $("imagePrompt")?.value.trim() || "";
   $("generateImageButton").disabled = !prompt || prompt.length > 3000 ||
-    !currentHfToken() || Boolean(activeSubmission || activeImageSubmission);
+    Boolean(activeSubmission || activeImageSubmission);
 }
 
 function updateAnimationButton() {
@@ -266,7 +246,7 @@ function updateAnimationButton() {
     prompt: $("animationPrompt").value,
     consent: $("spaceConsent").checked
   });
-  $("generateAnimationButton").disabled = !valid.ok || !currentHfToken() ||
+  $("generateAnimationButton").disabled = !valid.ok ||
     Boolean(activeSubmission || activeImageSubmission);
 }
 
@@ -288,28 +268,6 @@ function hideProgress() {
   $("generationProgressBar").style.width = "0%";
 }
 
-function findImageUrl(output) {
-  const extracted = extractGradioImageOutput(output);
-  if (!extracted) return null;
-  const url = resolveGradioFileUrl(extracted.url, ANIME_IMAGE_SPACE.id);
-  return url ? { ...extracted, url } : null;
-}
-
-function findVideoUrl(output) {
-  const extracted = extractGradioVideoOutput(output);
-  if (!extracted) return null;
-  const url = resolveGradioFileUrl(extracted.url, ANIME_VIDEO_SPACE.id);
-  return url ? { ...extracted, url } : null;
-}
-
-async function loadGradioClient() {
-  if (gradioClientModule) return gradioClientModule;
-  const module = await import(GRADIO_CLIENT_URL);
-  if (!module.Client || !module.handle_file) throw new Error("تعذر تحميل موصل Gradio الرسمي.");
-  gradioClientModule = module;
-  return gradioClientModule;
-}
-
 async function renderVideoResult(videoInfo, prompt, inputName) {
   const output = $("videoOutput");
   const video = document.createElement("video");
@@ -324,22 +282,24 @@ async function renderVideoResult(videoInfo, prompt, inputName) {
   hideProgress();
 }
 
-
 function setImageStatus(label, type = "pending") {
   const pill = $("imageStatusPill");
   pill.textContent = label;
   pill.className = `status-pill ${type}`;
 }
+
 function showImageProgress(label, queuePosition = "", width = 18) {
   $("imageGenerationProgress").hidden = false;
   $("imageGenerationStatus").textContent = label;
   $("imageGenerationQueue").textContent = queuePosition;
   $("imageGenerationProgressBar").style.width = `${Math.max(7, Math.min(100, width))}%`;
 }
+
 function hideImageProgress() {
   $("imageGenerationProgress").hidden = true;
   $("imageGenerationProgressBar").style.width = "0%";
 }
+
 function renderImageResult(imageInfo, prompt, report = "") {
   const output = $("imageOutput");
   const image = document.createElement("img");
@@ -355,31 +315,37 @@ function renderImageResult(imageInfo, prompt, report = "") {
   setImageStatus("اكتمل التوليد", "ready");
   hideImageProgress();
 }
+
 async function fetchCurrentImageBlob() {
-  if (!currentImage?.url) throw new Error("لا توجد صورة ناتجة لتنزيلها.");
-  const token = currentHfToken();
-  const response = await fetch(currentImage.url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-  if (!response.ok) throw new Error(`تعذر جلب الصورة من Hugging Face (HTTP ${response.status}).`);
-  const blob = await response.blob();
-  if (!blob.type.startsWith("image/") || !blob.size || blob.size > 20 * 1024 * 1024) {
+  if (!currentImage?.blob) throw new Error("لا توجد صورة ناتجة لحفظها أو تنزيلها.");
+  if (!currentImage.blob.type.startsWith("image/") || !currentImage.blob.size ||
+      currentImage.blob.size > 20 * 1024 * 1024) {
     throw new Error("ملف الصورة الناتجة غير صالح أو أكبر من 20MB.");
   }
-  return blob;
+  return currentImage.blob;
 }
+
 async function saveCurrentImage() {
   if (!currentImage) return showToast("لا توجد صورة لحفظها.");
   try {
     const blob = await fetchCurrentImageBlob();
     const fileId = makeId("image-file");
     await saveBlob({
-      id: fileId, blob, name: currentImage.name || "zero-studio-image.webp",
-      type: blob.type, createdAt: currentImage.createdAt
+      id: fileId,
+      blob,
+      name: currentImage.name || "zero-studio-image.webp",
+      type: blob.type,
+      createdAt: currentImage.createdAt
     });
     state.assets.unshift({
-      id: makeId("anime-image"), fileId, type: "image",
+      id: makeId("anime-image"),
+      fileId,
+      type: "image",
       name: `صورة ${state.assets.filter(asset => asset.type === "image").length + 1}`,
-      source: ANIME_IMAGE_SPACE.id, model: ANIME_IMAGE_MODEL.id,
-      prompt: currentImage.prompt, createdAt: currentImage.createdAt,
+      source: ANIME_IMAGE_SPACE.id,
+      model: ANIME_IMAGE_MODEL.id,
+      prompt: currentImage.prompt,
+      createdAt: currentImage.createdAt,
       persistence: "local-indexeddb"
     });
     persistState();
@@ -389,6 +355,7 @@ async function saveCurrentImage() {
     showToast(String(error?.message || error), 5200);
   }
 }
+
 async function downloadCurrentImage() {
   if (!currentImage) return showToast("لا توجد صورة لتنزيلها.");
   try {
@@ -405,71 +372,130 @@ async function downloadCurrentImage() {
     showToast(String(error?.message || error), 5200);
   }
 }
+
+async function parseApiError(response) {
+  let payload = {};
+  try { payload = await response.json(); } catch {}
+  const error = new Error(payload.message || "تعذر الاتصال بمحرك ZERO STUDIO.");
+  error.code = payload.error || "generation_request_failed";
+  error.status = response.status;
+  return error;
+}
+
+function isQuotaError(error) {
+  return error?.status === 429 || error?.code === "zerogpu_quota_unavailable" ||
+    /quota exceeded|free zerogpu quota|gpu quota/i.test(String(error?.message || error));
+}
+
+function isServerSetupError(error) {
+  return error?.code === "server_secret_missing" ||
+    error?.code === "hf_token_invalid" ||
+    error?.status === 503;
+}
+
 async function runImageGeneration() {
   const prompt = $("imagePrompt").value.trim();
-  const token = currentHfToken();
   if (!prompt) return showToast("اكتب وصف الصورة أولاً.");
   if (prompt.length > 3000) return showToast("وصف الصورة أطول من الحد المسموح.");
-  if (!token) return showToast("أدخل رمز Hugging Face للقراءة في إحدى خانات الاتصال.");
   if (activeSubmission || activeImageSubmission) return showToast("هناك طلب توليد آخر قيد التنفيذ.");
+
   currentImage = null;
   $("imageActions").hidden = true;
   $("imageOutput").className = "image-output-placeholder";
-  $("imageOutput").innerHTML = '<div class="placeholder-sigil">…</div><strong>نجهّز طلب التوليد</strong><p>سيظهر الناتج بعد انتهاء المعالجة.</p>';
+  $("imageOutput").innerHTML = '<div class="placeholder-sigil">…</div><strong>نجهّز طلب التوليد</strong><p>المصادقة تتم تلقائياً عبر خادم ZERO STUDIO.</p>';
   $("imageResultReport").textContent = "";
   $("generateImageButton").disabled = true;
   setImageStatus("في قائمة الانتظار", "pending");
-  showImageProgress("الاتصال بمحرك Z-Anime الخاص...", "", 12);
+  showImageProgress("الاتصال الآمن بمحرك Z-Anime...", "", 18);
+
+  activeImageSubmission = new AbortController();
   try {
-    const { Client } = await loadGradioClient();
-    const client = await Client.connect(ANIME_IMAGE_SPACE.id, { token });
     const size = Number($("imageAspect").value);
     const steps = Number($("imageVariant").value);
-    showImageProgress("إرسال وصف الصورة إلى ZeroGPU...", "", 24);
-    activeImageSubmission = client.submit("/generate_image", [
-      prompt, $("imageNegativePrompt").value.trim(), size, size, steps, 4, 42
-    ]);
-    updateImageButton();
-    updateAnimationButton();
-    for await (const message of activeImageSubmission) {
-      if (message.type === "status") {
-        if (message.stage === "error") throw new Error(message.message || message.code || "تعذر الوصول إلى محرك الصور.");
-        const position = Number.isFinite(message.position) ? `الموقع في الصف: ${message.position + 1}` : "";
-        const stage = message.stage === "pending" ? "في قائمة انتظار GPU..." :
-          message.stage === "generating" ? "محرك Z-Anime يولّد الصورة..." : "استلام النتيجة...";
-        const width = message.stage === "pending" ? 32 : message.stage === "generating" ? 72 : 90;
-        showImageProgress(stage, position, width);
-      } else if (message.type === "data") {
-        const imageInfo = findImageUrl(message.data);
-        if (!imageInfo) throw new Error("انتهى الطلب دون رابط صورة قابل للعرض.");
-        const report = Array.isArray(message.data) && typeof message.data[1] === "string" ? message.data[1] : "";
-        renderImageResult(imageInfo, prompt, report);
-      } else if (message.type === "error") {
-        throw new Error(typeof message.data === "string" ? message.data : "رفض محرك الصور الطلب.");
-      }
+    showImageProgress("إرسال وصف الصورة إلى ZeroGPU عبر الخادم...", "", 35);
+
+    const response = await fetch(`${GENERATION_API}?task=image`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+      signal: activeImageSubmission.signal,
+      body: JSON.stringify({
+        prompt,
+        negativePrompt: $("imageNegativePrompt").value.trim(),
+        width: size,
+        height: size,
+        steps,
+        seed: 42
+      })
+    });
+    if (!response.ok) throw await parseApiError(response);
+    const blob = await response.blob();
+    if (!blob.type.startsWith("image/") || !blob.size || blob.size > 20 * 1024 * 1024) {
+      throw new Error("لم يُرجع محرك الصور ملف صورة صالحاً.");
     }
-    if (!currentImage) throw new Error("انتهت جلسة محرك الصور دون نتيجة قابلة للعرض.");
+    const imageInfo = {
+      blob,
+      url: URL.createObjectURL(blob),
+      name: response.headers.get("content-disposition")?.match(/filename="?([^";]+)"?/)?.[1] || "zero-studio-anime.webp"
+    };
+    renderImageResult(imageInfo, prompt, "اكتمل التوليد عبر مساحة ZERO STUDIO الخاصة.");
     showToast("اكتملت الصورة. راجعها ثم احفظها في مكتبة الأصول.");
   } catch (error) {
-    const message = String(error?.message || error);
-    const authRequired = /AuthenticationError|unauthorized|unauthorised|401/i.test(message);
-    const quotaExceeded = /quota exceeded|free ZeroGPU quota|GPU quota/i.test(message);
-    setImageStatus(authRequired ? "المصادقة مطلوبة" : "تعذر التوليد", "pending");
+    if (error?.name === "AbortError") {
+      setImageStatus("تم إلغاء الطلب", "planned");
+      $("imageOutput").innerHTML = '<div class="placeholder-sigil">Ⅱ</div><strong>تم إلغاء الطلب</strong>';
+      return;
+    }
+    const quotaExceeded = isQuotaError(error);
+    const serverSetup = isServerSetupError(error);
+    setImageStatus(quotaExceeded ? "الحصة غير كافية" : "تعذر التوليد", "pending");
     hideImageProgress();
     $("imageOutput").className = "image-output-placeholder";
-    $("imageOutput").innerHTML = authRequired
-      ? '<div class="placeholder-sigil">!</div><strong>المصادقة مطلوبة</strong><p>تحقق من رمز القراءة للحساب المالك للمساحة الخاصة.</p>'
-      : quotaExceeded
-        ? '<div class="placeholder-sigil">⌛</div><strong>حصة ZeroGPU غير كافية</strong><p>لم نستخدم أي خدمة مدفوعة. انتظر تجدد الحصة قبل المحاولة التالية.</p>'
-        : '<div class="placeholder-sigil">!</div><strong>لم يكتمل التوليد</strong><p>راجع اتصال المساحة أو حاول لاحقًا.</p>';
-    showToast(authRequired ? "رمز Hugging Face غير صالح أو لا يملك صلاحية القراءة." :
-      quotaExceeded ? "حصة ZeroGPU غير كافية لهذا الطلب." :
-      (message.length > 160 ? `${message.slice(0, 157)}...` : message), 5200);
+    $("imageOutput").innerHTML = quotaExceeded
+      ? '<div class="placeholder-sigil">⌛</div><strong>حصة ZeroGPU غير كافية</strong><p>لم نستخدم أي خدمة مدفوعة. انتظر تجدد الحصة.</p>'
+      : serverSetup
+        ? '<div class="placeholder-sigil">🔒</div><strong>إعداد الخادم غير مكتمل</strong><p>يجب إضافة سر HF_TOKEN إلى إعدادات Preview في Vercel مرة واحدة.</p>'
+        : '<div class="placeholder-sigil">!</div><strong>لم يكتمل التوليد</strong><p>تعذر على الخادم إكمال الطلب. لم يُستخدم أي مزود مدفوع بديل.</p>';
+    showToast(error.message || "تعذر توليد الصورة.", 5200);
   } finally {
     activeImageSubmission = null;
     updateImageButton();
     updateAnimationButton();
   }
+}
+
+async function fileToDataUrl(file) {
+  let blob = file;
+  if (typeof createImageBitmap === "function") {
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(file);
+      const maxDimension = 1280;
+      const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
+      if (scale < 1 || blob.size > 1.8 * 1024 * 1024) {
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(bitmap.width * Math.min(scale, 1)));
+        canvas.height = Math.max(1, Math.round(bitmap.height * Math.min(scale, 1)));
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("تعذر تجهيز الصورة للتحريك.");
+        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const toBlob = quality => new Promise(resolve => canvas.toBlob(resolve, "image/webp", quality));
+        blob = await toBlob(0.9) || await toBlob(0.8) || blob;
+        if (blob.size > 2.8 * 1024 * 1024) blob = await toBlob(0.72) || blob;
+      }
+    } finally {
+      bitmap?.close?.();
+    }
+  }
+  if (blob.size > 3 * 1024 * 1024) {
+    throw new Error("حجم الصورة كبير جداً للإرسال الآمن إلى الخادم. اختر صورة أصغر.");
+  }
+  return await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("تعذر قراءة الصورة المرجعية."));
+    reader.readAsDataURL(blob);
+  });
 }
 
 async function runAnimation(event) {
@@ -481,74 +507,75 @@ async function runAnimation(event) {
   });
   if (!validation.ok) {
     const messages = {
-      missing: "اختر صورة أولًا.", type: "نوع الصورة غير مدعوم. استخدم PNG أو JPG أو WebP.",
-      size: "حجم الصورة يجب ألا يتجاوز 12MB.", prompt: "اكتب وصف الحركة.",
-      "prompt-size": "وصف الحركة طويل جدًا.", consent: "يجب الموافقة على إرسال الصورة إلى المساحة العامة."
+      missing: "اختر صورة أولًا.",
+      type: "نوع الصورة غير مدعوم. استخدم PNG أو JPG أو WebP.",
+      size: "حجم الصورة يجب ألا يتجاوز 12MB.",
+      prompt: "اكتب وصف الحركة.",
+      "prompt-size": "وصف الحركة طويل جدًا.",
+      consent: "وافق على إرسال الصورة إلى محرك الفيديو الخاص بالمشروع."
     };
     showToast(messages[validation.reason] || "راجع مدخلات اللقطة.");
     return;
   }
+  if (activeSubmission || activeImageSubmission) return showToast("هناك طلب توليد آخر قيد التنفيذ.");
 
   currentVideo = null;
   $("videoActions").hidden = true;
-  $("videoOutput").innerHTML = '<div class="video-placeholder"><span>…</span><strong>نجهّز طلب التحريك</strong><p>سيظهر المقطع عند انتهاء المعالجة.</p></div>';
+  $("videoOutput").innerHTML = '<div class="video-placeholder"><span>…</span><strong>نجهّز طلب التحريك</strong><p>المصادقة تتم تلقائياً عبر خادم ZERO STUDIO.</p></div>';
   $("generateAnimationButton").disabled = true;
   $("cancelAnimationButton").hidden = false;
   setAnimationStatus("في قائمة الانتظار", "pending");
-  showProgress("تحميل موصل التحريك...", "", 10);
-  let client;
+  showProgress("تجهيز الصورة للرفع الآمن...", "", 18);
+
+  activeSubmission = new AbortController();
   try {
-    const { Client, handle_file } = await loadGradioClient();
-    showProgress("الاتصال بمساحة AnimeGen...", "", 16);
-    const hfToken = currentHfToken();
-    if (!hfToken) throw new Error("أدخل رمز Hugging Face للقراءة في إحدى خانات الاتصال.");
-    client = await Client.connect(ANIME_VIDEO_SPACE.id, { token: hfToken });
-    showProgress("رفع الصورة المرجعية إلى Hugging Face...", "", 23);
-    const imagePayload = await handle_file(animationFile);
-    activeSubmission = client.submit("/generate_video", [
-      imagePayload, validation.prompt, $("animationNegativePrompt").value.trim(), 42
-    ]);
-    updateImageButton();
-    updateAnimationButton();
-    for await (const message of activeSubmission) {
-      if (message.type === "status") {
-        if (message.stage === "error") {
-          throw new Error(message.message || message.code || "AuthenticationError");
-        }
-        const position = Number.isFinite(message.position) ? `الموقع في الصف: ${message.position + 1}` : "";
-        const stage = message.stage === "pending" ? "في قائمة انتظار GPU..." :
-          message.stage === "generating" ? "النموذج يعمل على تحريك اللقطة..." :
-          message.stage === "complete" ? "استلمنا النتيجة..." : "معالجة الطلب...";
-        const width = message.stage === "pending" ? 34 : message.stage === "generating" ? 68 : 90;
-        showProgress(stage, position, width);
-        setAnimationStatus(message.stage === "generating" ? "قيد التحريك" : "قيد المعالجة", "pending");
-      } else if (message.type === "data") {
-        const videoInfo = findVideoUrl(message.data);
-        if (!videoInfo) throw new Error("انتهى الطلب لكن لم نتمكن من استخراج رابط ملف الفيديو من استجابة المساحة.");
-        await renderVideoResult(videoInfo, validation.prompt, animationFile.name);
-      } else if (message.type === "error") {
-        throw new Error(typeof message.data === "string" ? message.data : "رفضت مساحة التحريك الطلب.");
-      }
+    const imageDataUrl = await fileToDataUrl(animationFile);
+    showProgress("إرسال الصورة إلى محرك AnimeGen الخاص...", "", 34);
+    const response = await fetch(`${GENERATION_API}?task=video`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+      signal: activeSubmission.signal,
+      body: JSON.stringify({
+        imageDataUrl,
+        prompt: validation.prompt,
+        negativePrompt: $("animationNegativePrompt").value.trim(),
+        seed: 42
+      })
+    });
+    if (!response.ok) throw await parseApiError(response);
+    showProgress("اكتمل التحريك. نستلم ملف MP4...", "", 90);
+    const blob = await response.blob();
+    if (blob.type !== "video/mp4" || !blob.size || blob.size > 150 * 1024 * 1024) {
+      throw new Error("لم يُرجع محرك AnimeGen ملف MP4 صالحاً.");
     }
-    if (!currentVideo) throw new Error("انتهت جلسة المساحة دون نتيجة فيديو قابلة للعرض.");
-    showToast("اكتمل المقطع. راجعه قبل اعتماده في الإنتاج.");
+    await renderVideoResult({
+      blob,
+      url: URL.createObjectURL(blob),
+      name: "zero-studio-anime-clip.mp4"
+    }, validation.prompt, animationFile.name);
+    showToast("اكتمل المقطع. راجعه ثم احفظه في مكتبة الأصول.");
   } catch (error) {
-    const message = String(error?.message || error);
-    const authRequired = /AuthenticationError|unauthorized|unauthorised|401/i.test(message);
-    const quotaExceeded = /quota exceeded|free ZeroGPU quota|GPU quota/i.test(message);
-    const userMessage = authRequired
-      ? "تتطلب مساحة الفيديو الخاصة رمز Hugging Face صالحًا بصلاحية القراءة."
-      : quotaExceeded
-        ? "حصة ZeroGPU اليومية غير كافية لهذا الطلب. لم نستخدم خدمة مدفوعة؛ انتظر تجدد الحصة."
-        : message;
-    setAnimationStatus(authRequired ? "المصادقة مطلوبة" : "تعذر التوليد", "pending");
+    if (error?.name === "AbortError") {
+      setAnimationStatus("تم إلغاء الطلب", "planned");
+      $("videoOutput").innerHTML = '<div class="video-placeholder"><span>Ⅱ</span><strong>تم إلغاء الطلب</strong><p>لم يكتمل إنتاج المقطع.</p></div>';
+      return;
+    }
+    const quotaExceeded = isQuotaError(error);
+    const serverSetup = isServerSetupError(error);
+    const userMessage = quotaExceeded
+      ? "حصة ZeroGPU اليومية غير كافية لهذا الطلب. لم نستخدم خدمة مدفوعة."
+      : serverSetup
+        ? "إعداد المصادقة الآمنة على خادم Vercel غير مكتمل بعد."
+        : "تعذر إكمال توليد الفيديو. لم يُستخدم أي مزود مدفوع بديل.";
+    setAnimationStatus(quotaExceeded ? "الحصة غير كافية" : "تعذر التوليد", "pending");
     hideProgress();
-    showToast(userMessage.length > 180 ? `${userMessage.slice(0, 177)}...` : userMessage, 5200);
-    $("videoOutput").innerHTML = authRequired
-      ? '<div class="video-placeholder"><span>!</span><strong>المصادقة مطلوبة</strong><p>تحقق من رمز القراءة للحساب المالك لمساحة ZERO STUDIO الخاصة. لا يُحفظ الرمز في بيانات المشروع أو التخزين المحلي.</p><a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener" class="outline-link">إدارة رموز Hugging Face ↗</a></div>'
-      : quotaExceeded
-        ? '<div class="video-placeholder"><span>⌛</span><strong>حصة ZeroGPU غير كافية</strong><p>لم نستخدم أي خدمة مدفوعة. انتظر تجدد الحصة قبل تشغيل الفيديو.</p></div>'
-        : '<div class="video-placeholder"><span>!</span><strong>لم يكتمل توليد المقطع</strong><p>قد تكون المساحة غير متاحة أو وقع خطأ في المعالجة. لم نستدعِ أي خدمة مدفوعة بديلة.</p><a href="https://huggingface.co/spaces/Laracheina/zero-studio-anime-video" target="_blank" rel="noopener" class="outline-link">فتح محرك الفيديو ↗</a></div>';
+    showToast(userMessage, 5200);
+    $("videoOutput").innerHTML = quotaExceeded
+      ? '<div class="video-placeholder"><span>⌛</span><strong>حصة ZeroGPU غير كافية</strong><p>انتظر تجدد الحصة قبل المحاولة التالية.</p></div>'
+      : serverSetup
+        ? '<div class="video-placeholder"><span>🔒</span><strong>إعداد الخادم غير مكتمل</strong><p>أضف سر HF_TOKEN إلى بيئة Preview في Vercel مرة واحدة. لن يُطلب الرمز داخل التطبيق.</p></div>'
+        : '<div class="video-placeholder"><span>!</span><strong>لم يكتمل توليد المقطع</strong><p>تعذر على الخادم إكمال الطلب. لم يُستخدم أي مزود مدفوع بديل.</p></div>';
   } finally {
     activeSubmission = null;
     $("cancelAnimationButton").hidden = true;
@@ -558,47 +585,62 @@ async function runAnimation(event) {
 }
 
 function cancelAnimation() {
-  try { activeSubmission?.cancel?.(); } catch { /* ignore cancellation errors */ }
+  try { activeSubmission?.abort?.(); } catch {}
   activeSubmission = null;
   setAnimationStatus("تم إلغاء الطلب", "planned");
   hideProgress();
   $("cancelAnimationButton").hidden = true;
   updateImageButton();
   updateAnimationButton();
-  showToast("تم إرسال طلب الإلغاء. قد يستغرق إيقاف المهمة لحظات.");
+  showToast("تم إلغاء الطلب الحالي.");
 }
 
 async function saveCurrentClip() {
-  if (!currentVideo) return showToast("لا يوجد مقطع لحفظه.");
+  if (!currentVideo?.blob) return showToast("لا يوجد مقطع لحفظه.");
   const id = makeId("clip");
-  const asset = {
-    id,
-    type: "video",
-    name: `لقطة ${state.shots.length + 1}`,
-    url: currentVideo.url,
-    source: `Hugging Face private Space: ${ANIME_VIDEO_SPACE.id}`,
-    model: ANIME_VIDEO_SPACE.modelId,
-    prompt: currentVideo.prompt,
-    inputName: currentVideo.inputName,
-    createdAt: currentVideo.createdAt,
-    persistence: "remote-space-url"
-  };
-  state.assets.unshift(asset);
-  state.shots.push({ id: makeId("shot"), assetId: id, name: asset.name, prompt: currentVideo.prompt, createdAt: asset.createdAt });
-  persistState();
-  await renderAssets();
-  renderShots();
-  showToast("حُفظت بيانات المقطع في مكتبة المشروع. نزّل MP4 للاحتفاظ الدائم به.");
+  const fileId = makeId("video-file");
+  const createdAt = currentVideo.createdAt || new Date().toISOString();
+  try {
+    await saveBlob({
+      id: fileId,
+      blob: currentVideo.blob,
+      name: currentVideo.name || "zero-studio-anime-clip.mp4",
+      type: "video/mp4",
+      createdAt
+    });
+    const asset = {
+      id,
+      fileId,
+      type: "video",
+      name: `لقطة ${state.shots.length + 1}`,
+      source: `Hugging Face private Space: ${ANIME_VIDEO_SPACE.id}`,
+      model: ANIME_VIDEO_SPACE.modelId,
+      prompt: currentVideo.prompt,
+      inputName: currentVideo.inputName,
+      createdAt,
+      persistence: "local-indexeddb"
+    };
+    state.assets.unshift(asset);
+    state.shots.push({
+      id: makeId("shot"),
+      assetId: id,
+      name: asset.name,
+      prompt: currentVideo.prompt,
+      createdAt
+    });
+    persistState();
+    await renderAssets();
+    renderShots();
+    showToast("حُفظ ملف MP4 نفسه في مكتبة الأصول المحلية.");
+  } catch (error) {
+    showToast(String(error?.message || error), 5200);
+  }
 }
 
 async function downloadCurrentVideo() {
-  if (!currentVideo) return;
+  if (!currentVideo?.blob) return showToast("لا يوجد مقطع لتنزيله.");
   try {
-    const token = currentHfToken();
-    const response = await fetch(currentVideo.url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-    if (!response.ok) throw new Error("تعذر تنزيل الملف من المساحة.");
-    const blob = await response.blob();
-    const localUrl = URL.createObjectURL(blob);
+    const localUrl = URL.createObjectURL(currentVideo.blob);
     const anchor = document.createElement("a");
     anchor.href = localUrl;
     anchor.download = currentVideo.name || "zero-studio-anime-clip.mp4";
@@ -607,8 +649,7 @@ async function downloadCurrentVideo() {
     anchor.remove();
     setTimeout(() => URL.revokeObjectURL(localUrl), 60000);
   } catch {
-    window.open(currentVideo.url, "_blank", "noopener");
-    showToast("فتحنا ملف الفيديو في نافذة جديدة. استخدم قائمة المتصفح لحفظه.");
+    showToast("تعذر تنزيل ملف MP4 من الذاكرة المحلية.");
   }
 }
 
@@ -626,20 +667,24 @@ async function renderAssets() {
     card.className = "asset-card";
     const preview = document.createElement("div");
     preview.className = "asset-preview";
-    if (asset.type === "video" && asset.url) {
+    const stored = asset.fileId ? await readBlob(asset.fileId).catch(() => null) : null;
+    if (asset.type === "video") {
       const video = document.createElement("video");
-      video.src = asset.url;
       video.muted = true;
       video.preload = "metadata";
-      preview.append(video);
-    } else if (asset.fileId) {
-      const stored = await readBlob(asset.fileId).catch(() => null);
       if (stored?.blob) {
-        const img = document.createElement("img");
-        img.src = makeImageUrl(stored.blob);
-        img.alt = asset.name;
-        preview.append(img);
+        const url = makeImageUrl(stored.blob);
+        Object.defineProperty(asset, "runtimeUrl", { value: url, writable: true, configurable: true, enumerable: false });
+        video.src = url;
+      } else if (asset.url) {
+        video.src = asset.url;
       }
+      preview.append(video);
+    } else if (stored?.blob) {
+      const img = document.createElement("img");
+      img.src = makeImageUrl(stored.blob);
+      img.alt = asset.name;
+      preview.append(img);
     }
     const body = document.createElement("div");
     body.className = "asset-body";
@@ -686,7 +731,7 @@ function renderShots() {
     row.className = "shot-row";
     const thumb = document.createElement("video");
     thumb.className = "shot-thumb";
-    thumb.src = asset?.url || "";
+    thumb.src = asset?.runtimeUrl || asset?.url || "";
     thumb.muted = true;
     thumb.preload = "metadata";
     const details = document.createElement("div");
@@ -765,8 +810,6 @@ function bindEvents() {
   ["animationPrompt", "spaceConsent"].forEach(id => $(id).addEventListener(id === "animationPrompt" ? "input" : "change", updateAnimationButton));
   $("animationForm").addEventListener("submit", runAnimation);
   $("cancelAnimationButton").addEventListener("click", cancelAnimation);
-  $("hfAccessToken").addEventListener("input", () => syncHfToken("hfAccessToken"));
-  $("hfImageAccessToken").addEventListener("input", () => syncHfToken("hfImageAccessToken"));
   $("generateImageButton").addEventListener("click", runImageGeneration);
   $("saveGeneratedImageButton").addEventListener("click", saveCurrentImage);
   $("downloadGeneratedImageButton").addEventListener("click", downloadCurrentImage);
@@ -779,11 +822,26 @@ function bindEvents() {
   window.addEventListener("hashchange", () => setPanel(location.hash.slice(1) || "overview"));
 }
 
+async function checkServerConnection() {
+  const statusText = $("serverAuthStatusText");
+  if (!statusText) return;
+  try {
+    const response = await fetch(`${GENERATION_API}?task=health`, { cache: "no-store" });
+    const result = await response.json();
+    statusText.textContent = result.configured
+      ? "المصادقة مخفية على خادم Vercel. لا تحتاج إلى إدخال أي رمز هنا."
+      : "ينقص إعداد HF_TOKEN في بيئة Preview على Vercel. بعد إضافته، لن تحتاج إلى إدخاله في التطبيق مرة أخرى.";
+  } catch {
+    statusText.textContent = "تعذر فحص إعداد الخادم حالياً. لا يوجد أي رمز في المتصفح.";
+  }
+}
+
 async function init() {
   loadState();
   bindEvents();
   updateCounters();
   await Promise.all([renderCharacters(), renderAssets()]);
+  checkServerConnection();
   updateImageButton();
   updateAnimationButton();
   renderShots();

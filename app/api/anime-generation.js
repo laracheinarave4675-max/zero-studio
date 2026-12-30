@@ -1,0 +1,299 @@
+"use strict";
+
+const { Readable } = require("node:stream");
+const { File } = require("node:buffer");
+
+const IMAGE_SPACE = "Laracheina/zero-studio-z-anime-image";
+const VIDEO_SPACE = "Laracheina/zero-studio-anime-video";
+const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
+const MAX_PROMPT_LENGTH = 3000;
+const MAX_NEGATIVE_PROMPT_LENGTH = 1500;
+let gradioModulePromise;
+
+function json(res, status, payload) {
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store, max-age=0");
+  res.setHeader("Pragma", "no-cache");
+  return res.status(status).json(payload);
+}
+
+function expectedOrigin(req) {
+  const configured = String(process.env.ZERO_STUDIO_APP_ORIGIN || "").trim();
+  const origin = String(req.headers.origin || "").trim();
+  const host = String(req.headers.host || "").trim().toLowerCase();
+  if (!configured || !origin || !host) return false;
+  try {
+    const parsedConfigured = new URL(configured);
+    const parsedOrigin = new URL(origin);
+    return parsedConfigured.protocol === "https:" &&
+      parsedOrigin.protocol === "https:" &&
+      parsedConfigured.origin === parsedOrigin.origin &&
+      parsedOrigin.host.toLowerCase() === host;
+  } catch {
+    return false;
+  }
+}
+
+async function getGradioModule() {
+  if (!gradioModulePromise) gradioModulePromise = import("@gradio/client");
+  return gradioModulePromise;
+}
+
+function safePrompt(value, maxLength, required) {
+  if (typeof value !== "string") return null;
+  const result = value.trim();
+  if ((required && !result) || result.length > maxLength) return null;
+  return result;
+}
+
+function decodeImageDataUrl(value) {
+  if (typeof value !== "string") return null;
+  const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/i.exec(value);
+  if (!match) return null;
+  const buffer = Buffer.from(match[2], "base64");
+  if (!buffer.length || buffer.length > MAX_IMAGE_BYTES) return null;
+  return { buffer, mimeType: match[1].toLowerCase() };
+}
+
+function extractFile(data, spaceId) {
+  const first = Array.isArray(data) ? data[0] : data;
+  const candidates = [first, first?.image, first?.video, first?.output, first?.file].filter(Boolean);
+  let raw = "";
+  let name = "";
+  for (const candidate of candidates) {
+    if (typeof candidate === "string") {
+      raw = candidate;
+      break;
+    }
+    if (candidate && typeof candidate === "object") {
+      raw = String(candidate.url || candidate.path || candidate.name || "").trim();
+      name = String(candidate.orig_name || candidate.name || "").trim();
+      if (raw) break;
+    }
+  }
+  if (!raw) return null;
+
+  const spaceSlug = spaceId.replace("/", "-").toLowerCase();
+  const base = "https://" + spaceSlug + ".hf.space";
+  let url;
+  try {
+    if (/^https:\/\//i.test(raw)) {
+      url = new URL(raw);
+    } else if (raw.startsWith("/tmp/")) {
+      url = new URL("/gradio_api/file=" + raw, base);
+    } else if (raw.startsWith("tmp/")) {
+      url = new URL("/gradio_api/file=/" + raw, base);
+    } else {
+      url = new URL(raw.startsWith("/") ? raw : "/" + raw, base);
+    }
+  } catch {
+    return null;
+  }
+
+  // Only fetch output files from this exact private Space's HF host.
+  if (url.protocol !== "https:" ||
+      !url.hostname.endsWith(".hf.space") ||
+      !url.hostname.includes(spaceSlug)) return null;
+  return { url: url.toString(), name };
+}
+
+function classifyError(error) {
+  const text = String(error?.message || error?.name || error || "").toLowerCase();
+  if (/quota exceeded|free zerogpu quota|gpu quota|rate.?limit|too many requests|429/.test(text)) {
+    return {
+      status: 429,
+      code: "zerogpu_quota_unavailable",
+      message: "حصة ZeroGPU غير كافية لهذا الطلب. لم تُستخدم أي خدمة مدفوعة."
+    };
+  }
+  if (/authenticationerror|unauthorized|unauthorised|invalid token|401|forbidden|403/.test(text)) {
+    return {
+      status: 503,
+      code: "hf_token_invalid",
+      message: "رمز الوصول المحفوظ على الخادم لا يملك صلاحية قراءة مساحة ZERO STUDIO الخاصة."
+    };
+  }
+  return {
+    status: 502,
+    code: "gradio_generation_failed",
+    message: "تعذر إكمال الطلب من محرك ZERO STUDIO. لم يُستخدم أي مزوّد بديل مدفوع."
+  };
+}
+
+async function streamPrivateFile(res, fileInfo, token, task) {
+  const response = await fetch(fileInfo.url, {
+    method: "GET",
+    headers: { Authorization: "Bearer " + token },
+    redirect: "follow",
+    signal: AbortSignal.timeout(60000)
+  });
+  if (!response.ok || !response.body) {
+    const error = new Error("private_output_fetch_failed_" + response.status);
+    error.status = response.status;
+    throw error;
+  }
+
+  const upstreamType = String(response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  let contentType;
+  if (task === "image") {
+    contentType = ["image/png", "image/jpeg", "image/webp"].includes(upstreamType)
+      ? upstreamType
+      : (/\.png(?:$|\?)/i.test(fileInfo.name) ? "image/png" :
+         /\.jpe?g(?:$|\?)/i.test(fileInfo.name) ? "image/jpeg" : "image/webp");
+  } else {
+    contentType = upstreamType === "video/mp4" ? upstreamType : "video/mp4";
+  }
+
+  res.status(200);
+  res.setHeader("Content-Type", contentType);
+  res.setHeader("Cache-Control", "no-store, max-age=0");
+  res.setHeader("Pragma", "no-cache");
+  res.setHeader("Content-Disposition", "inline; filename=\"" +
+    (task === "image" ? "zero-studio-anime.webp" : "zero-studio-anime.mp4") + "\"");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Zero-Studio-Source", task === "image" ? IMAGE_SPACE : VIDEO_SPACE);
+
+  const stream = Readable.fromWeb(response.body);
+  stream.on("error", () => {
+    if (!res.writableEnded) res.destroy();
+  });
+  stream.pipe(res);
+}
+
+module.exports = async function handler(req, res) {
+  const task = String(req.query?.task || "").trim();
+
+  if (req.method === "GET") {
+    return json(res, 200, {
+      ok: true,
+      configured: Boolean(String(process.env.HF_TOKEN || "").trim()),
+      authentication: "server-side",
+      provider: "huggingface-private-spaces",
+      paidFallback: false
+    });
+  }
+
+  if (req.method !== "POST") {
+    res.setHeader("Allow", "GET, POST");
+    return json(res, 405, { ok: false, error: "method_not_allowed" });
+  }
+
+  if (!expectedOrigin(req)) {
+    return json(res, 403, {
+      ok: false,
+      error: "origin_not_allowed",
+      message: "مصدر الطلب غير مسموح لهذا الخادم."
+    });
+  }
+
+  const token = String(process.env.HF_TOKEN || "").trim();
+  if (!token) {
+    return json(res, 503, {
+      ok: false,
+      error: "server_secret_missing",
+      message: "لم تتم إضافة سر HF_TOKEN إلى بيئة Preview في Vercel بعد. لم يبدأ أي توليد."
+    });
+  }
+
+  const input = req.body && typeof req.body === "object" ? req.body : {};
+  const prompt = safePrompt(input.prompt, task === "image" ? MAX_PROMPT_LENGTH : 700, true);
+  const negativePrompt = safePrompt(
+    input.negativePrompt ?? "",
+    task === "image" ? MAX_NEGATIVE_PROMPT_LENGTH : 400,
+    false
+  );
+  if (!prompt || negativePrompt === null) {
+    return json(res, 400, {
+      ok: false,
+      error: "invalid_prompt",
+      message: "تحقق من وصف المشهد والوصف السلبي."
+    });
+  }
+
+  try {
+    const { Client, handle_file } = await getGradioModule();
+    let spaceId;
+    let result;
+
+    if (task === "image") {
+      const width = Number(input.width);
+      const height = Number(input.height);
+      const steps = Number(input.steps);
+      if (![512, 768].includes(width) || height !== width || ![20, 24, 28].includes(steps)) {
+        return json(res, 400, {
+          ok: false,
+          error: "invalid_image_settings",
+          message: "إعدادات الصورة غير مدعومة."
+        });
+      }
+
+      spaceId = IMAGE_SPACE;
+      const client = await Client.connect(spaceId, { token });
+      result = await client.predict("/generate_image", [
+        prompt,
+        negativePrompt,
+        width,
+        height,
+        steps,
+        4,
+        Number.isInteger(input.seed) ? input.seed : 42
+      ]);
+    } else if (task === "video") {
+      const image = decodeImageDataUrl(input.imageDataUrl);
+      if (!image) {
+        return json(res, 413, {
+          ok: false,
+          error: "invalid_or_large_image",
+          message: "لم نستقبل صورة صالحة للتحريك. حاول بصورة أصغر."
+        });
+      }
+      spaceId = VIDEO_SPACE;
+      const client = await Client.connect(spaceId, { token });
+      const extension = image.mimeType === "image/png" ? "png" :
+        image.mimeType === "image/webp" ? "webp" : "jpg";
+      const imageFile = new File([image.buffer], "zero-studio-source." + extension, {
+        type: image.mimeType
+      });
+      const imagePayload = await handle_file(imageFile);
+      result = await client.predict("/generate_video", [
+        imagePayload,
+        prompt,
+        negativePrompt,
+        Number.isInteger(input.seed) ? input.seed : 42
+      ]);
+    } else {
+      return json(res, 400, {
+        ok: false,
+        error: "invalid_task",
+        message: "نوع العملية غير معروف."
+      });
+    }
+
+    const fileInfo = extractFile(result?.data, spaceId);
+    if (!fileInfo) {
+      return json(res, 502, {
+        ok: false,
+        error: "invalid_gradio_output",
+        message: "انتهى النموذج دون إرجاع ملف صالح."
+      });
+    }
+
+    await streamPrivateFile(res, fileInfo, token, task);
+  } catch (error) {
+    const classified = classifyError(error);
+    return json(res, classified.status, {
+      ok: false,
+      error: classified.code,
+      message: classified.message,
+      retryable: classified.status === 429 || classified.status >= 500
+    });
+  }
+};
+
+module.exports.config = {
+  api: {
+    bodyParser: { sizeLimit: "4mb" },
+    responseLimit: false
+  },
+  maxDuration: 300
+};

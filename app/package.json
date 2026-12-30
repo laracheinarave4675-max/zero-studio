@@ -1,0 +1,11 @@
+{
+  "name": "zero-studio-preview",
+  "private": true,
+  "type": "commonjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@gradio/client": "2.9.0"
+  }
+}

@@ -61,64 +61,33 @@ test("character reference saves locally, survives reload and transfers into anim
   await expect(page.locator("#generateAnimationButton")).toBeDisabled();
 });
 
-test("private Z-Anime image generation and local asset save use the expected engine", async ({ page }) => {
-  const gradioMock = `
-    export async function handle_file(file) {
-      return { name: file.name, type: file.type, size: file.size };
-    }
-    export class Client {
-      static async connect(spaceId, options) {
-        window.__imageSpace = spaceId;
-        window.__imageToken = options?.token || "";
-        return new Client();
-      }
-      submit(endpoint, inputs) {
-        window.__imageEndpoint = endpoint;
-        window.__imageInputs = inputs;
-        return {
-          cancel() {},
-          async *[Symbol.asyncIterator]() {
-            yield { type: "status", stage: "pending", position: 0 };
-            yield { type: "status", stage: "generating" };
-            yield { type: "data", data: [
-              { url: "https://laracheina-zero-studio-z-anime-image.hf.space/file=/tmp/mock-image.webp", orig_name: "mock-image.webp" },
-              "نجح التوليد | 6.0 ثانية"
-            ] };
-          }
-        };
-      }
-    }
-  `;
-  await page.route("https://cdn.jsdelivr.net/npm/@gradio/client@2.9.0/dist/index.min.js", route =>
-    route.fulfill({ status: 200, contentType: "application/javascript", headers: { "access-control-allow-origin": "*" }, body: gradioMock })
-  );
-  await page.route("https://laracheina-zero-studio-z-anime-image.hf.space/file=/tmp/mock-image.webp", async route => {
-    if (route.request().method() === "OPTIONS") return route.fulfill({
-      status: 204, headers: {
-        "access-control-allow-origin": "*",
-        "access-control-allow-methods": "GET, OPTIONS",
-        "access-control-allow-headers": "Authorization"
-      }
+test("private Z-Anime calls the same-origin server proxy and saves the returned image locally", async ({ page }) => {
+  let requestBody = null;
+  await page.route("**/api/anime-generation?task=image", async route => {
+    requestBody = route.request().postDataJSON();
+    return route.fulfill({
+      status: 200,
+      contentType: "image/webp",
+      headers: { "cache-control": "no-store" },
+      body: PNG
     });
-    return route.fulfill({ status: 200, contentType: "image/webp", headers: { "access-control-allow-origin": "*" }, body: PNG });
   });
-
   await page.locator('[data-panel="images"]').click();
   await page.locator("#imagePrompt").fill("A calm original anime seaside background.");
-  await expect(page.locator("#generateImageButton")).toBeDisabled();
-  await page.locator("#hfImageAccessToken").fill("hf_test_token_not_real");
-  await expect(page.locator("#hfAccessToken")).toHaveValue("hf_test_token_not_real");
+  await expect(page.locator("#hfImageAccessToken")).toHaveCount(0);
   await expect(page.locator("#generateImageButton")).toBeEnabled();
   await page.locator("#generateImageButton").click();
+
   await expect(page.locator("#imageOutput img")).toBeVisible();
   await expect(page.locator("#imageStatusPill")).toHaveText("اكتمل التوليد");
-  expect(await page.evaluate(() => window.__imageSpace)).toBe("Laracheina/zero-studio-z-anime-image");
-  expect(await page.evaluate(() => window.__imageToken)).toBe("hf_test_token_not_real");
-  expect(await page.evaluate(() => window.__imageEndpoint)).toBe("/generate_image");
-  expect(await page.evaluate(() => window.__imageInputs.length)).toBe(7);
-  expect(await page.evaluate(() => window.__imageInputs[2])).toBe(512);
-  expect(await page.evaluate(() => window.__imageInputs[3])).toBe(512);
-  expect(await page.evaluate(() => localStorage.getItem("zero-studio-anime-project-v1") || "")).not.toContain("hf_test_token_not_real");
+  expect(requestBody.prompt).toBe("A calm original anime seaside background.");
+  expect(requestBody.width).toBe(512);
+  expect(requestBody.height).toBe(512);
+  expect(requestBody.steps).toBe(20);
+  expect(route).toBeTruthy();
+
+  const storedState = await page.evaluate(() => localStorage.getItem("zero-studio-anime-project-v1") || "");
+  expect(storedState).not.toContain("hf_");
   await page.locator("#saveGeneratedImageButton").click();
   await page.locator('[data-panel="library"]').click();
   await expect(page.locator(".asset-card")).toHaveCount(1);
@@ -126,49 +95,18 @@ test("private Z-Anime image generation and local asset save use the expected eng
   await expect(page.locator(".asset-card img")).toBeVisible();
 });
 
-test("I2V UI validates consent, handles Gradio job events and saves a generated clip", async ({ page }) => {
-  const gradioMock = `
-    export async function handle_file(file) {
-      return { name: file.name, type: file.type, size: file.size };
-    }
-    export class Client {
-      static async connect(spaceId, options) {
-        window.__testGradioSpace = spaceId;
-        window.__testGradioEvents = options?.events || [];
-        window.__testGradioToken = options?.token || "";
-        window.__testGradioConnectCalls = (window.__testGradioConnectCalls || 0) + 1;
-        return new Client();
-      }
-      submit(endpoint, inputs) {
-        window.__testGradioEndpoint = endpoint;
-        window.__testGradioInputs = inputs.length;
-        window.__testGradioSeed = inputs[3];
-        window.__testGradioInputIsPromise = inputs[0] instanceof Promise;
-        window.__testGradioInputName = inputs[0]?.name || "";
-        return {
-          cancel() {},
-          async *[Symbol.asyncIterator]() {
-            yield { type: "status", stage: "pending", position: 0 };
-            yield { type: "status", stage: "generating" };
-            yield {
-              type: "data",
-              data: [{ url: "https://media.example.test/mock-anime-clip.mp4", orig_name: "mock-anime-clip.mp4" }]
-            };
-          }
-        };
-      }
-    }
-  `;
-
-  await page.route("https://cdn.jsdelivr.net/npm/@gradio/client@2.9.0/dist/index.min.js", route =>
-    route.fulfill({
+test("video generation uses the same-origin server proxy and stores a local MP4 asset", async ({ page }) => {
+  let requestBody = null;
+  await page.route("**/api/anime-generation?task=video", async route => {
+    requestBody = route.request().postDataJSON();
+    expect(route.request().headers()["authorization"]).toBeUndefined();
+    return route.fulfill({
       status: 200,
-      contentType: "application/javascript",
-      headers: { "access-control-allow-origin": "*" },
-      body: gradioMock
-    })
-  );
-  await page.route("https://media.example.test/**", route => route.abort());
+      contentType: "video/mp4",
+      headers: { "cache-control": "no-store" },
+      body: Buffer.from([0, 0, 0, 24, 102, 116, 121, 112, 109, 112, 52, 50])
+    });
+  });
 
   await page.locator('[data-panel="animation"]').click();
   await page.locator("#animationImageInput").setInputFiles({
@@ -176,77 +114,53 @@ test("I2V UI validates consent, handles Gradio job events and saves a generated 
     mimeType: "image/png",
     buffer: PNG
   });
-  await page.locator("#animationPrompt").fill("A calm test scene with a gentle camera movement.");
+  await page.locator("#animationPrompt").fill("A calm test scene with gentle motion.");
+  await expect(page.locator("#hfAccessToken")).toHaveCount(0);
   await expect(page.locator("#generateAnimationButton")).toBeDisabled();
-
-  await page.locator("#hfAccessToken").fill("hf_test_token_not_real");
-  await expect(page.locator("#hfImageAccessToken")).toHaveValue("hf_test_token_not_real");
   await page.locator("#spaceConsent").check();
   await expect(page.locator("#generateAnimationButton")).toBeEnabled();
   await page.locator("#generateAnimationButton").click();
 
   await expect(page.locator("#videoOutput video")).toBeVisible();
   await expect(page.locator("#animationStatusPill")).toHaveText("اكتمل التوليد");
-  expect(await page.evaluate(() => window.__testGradioSpace)).toBe("Laracheina/zero-studio-anime-video");
-  expect(await page.evaluate(() => window.__testGradioEvents)).toEqual([]);
-  expect(await page.evaluate(() => window.__testGradioToken)).toBe("hf_test_token_not_real");
-  expect(await page.evaluate(() => window.__testGradioEndpoint)).toBe("/generate_video");
-  expect(await page.evaluate(() => window.__testGradioInputs)).toBe(4);
-  expect(await page.evaluate(() => window.__testGradioSeed)).toBe(42);
-  expect(await page.evaluate(() => window.__testGradioInputIsPromise)).toBe(false);
-  expect(await page.evaluate(() => window.__testGradioInputName)).toBe("test-scene.png");
-
-  await page.locator("#generateAnimationButton").click();
-  await expect(page.locator("#animationStatusPill")).toHaveText("اكتمل التوليد");
-  expect(await page.evaluate(() => window.__testGradioConnectCalls)).toBe(2);
+  expect(requestBody.prompt).toBe("A calm test scene with gentle motion.");
+  expect(requestBody.seed).toBe(42);
+  expect(requestBody.imageDataUrl.startsWith("data:image/")).toBeTruthy();
+  expect(requestBody.imageDataUrl.length).toBeLessThan(200000);
 
   await page.locator("#saveClipToLibraryButton").click();
   await page.locator('[data-panel="library"]').click();
   await expect(page.locator(".asset-card")).toHaveCount(1);
   await expect(page.locator(".asset-card strong")).toHaveText("لقطة 1");
+  await expect(page.locator(".asset-card video")).toBeVisible();
 
   await page.locator('[data-panel="production"]').click();
   await expect(page.locator(".shot-row")).toHaveCount(1);
+  await expect(page.locator(".shot-row video")).toBeVisible();
 });
 
-test("AuthenticationError is explained and does not trigger a paid fallback", async ({ page }) => {
-  const gradioMock = `
-    export async function handle_file(file) {
-      return { name: file.name, type: file.type, size: file.size };
-    }
-    export class Client {
-      static async connect() { return new Client(); }
-      submit() {
-        return {
-          cancel() {},
-          async *[Symbol.asyncIterator]() {
-            yield { type: "status", stage: "error", message: "AuthenticationError" };
-          }
-        };
-      }
-    }
-  `;
-  await page.route("https://cdn.jsdelivr.net/npm/@gradio/client@2.9.0/dist/index.min.js", route =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/javascript",
-      headers: { "access-control-allow-origin": "*" },
-      body: gradioMock
+test("missing Vercel server secret is explained without asking for a browser token or using paid fallback", async ({ page }) => {
+  await page.route("**/api/anime-generation?task=video", route => route.fulfill({
+    status: 503,
+    contentType: "application/json",
+    body: JSON.stringify({
+      ok: false,
+      error: "server_secret_missing",
+      message: "لم تتم إضافة HF_TOKEN إلى Vercel بعد."
     })
-  );
+  }));
   await page.locator('[data-panel="animation"]').click();
   await page.locator("#animationImageInput").setInputFiles({
-    name: "auth-test.png",
+    name: "server-test.png",
     mimeType: "image/png",
     buffer: PNG
   });
   await page.locator("#animationPrompt").fill("A calm original test scene.");
-  await page.locator("#hfAccessToken").fill("hf_test_token_not_real");
   await page.locator("#spaceConsent").check();
   await page.locator("#generateAnimationButton").click();
-  await expect(page.locator("#videoOutput")).toContainText("المصادقة مطلوبة");
-  await expect(page.locator("#videoOutput")).toContainText("لا يُحفظ الرمز في بيانات المشروع");
-  await expect(page.locator('#videoOutput a[href="https://huggingface.co/settings/tokens"]')).toBeVisible();
+  await expect(page.locator("#videoOutput")).toContainText("إعداد الخادم غير مكتمل");
+  await expect(page.locator("#hfAccessToken")).toHaveCount(0);
+  await expect(page.locator("#hfImageAccessToken")).toHaveCount(0);
 });
 
 test("project export downloads a JSON manifest without embedding local media", async ({ page }) => {
