@@ -43,6 +43,9 @@ jobs:
                   "zero-studio-anime-migration/tests/anime-studio-core.test.mjs",
                   "zero-studio-anime-migration/docs/ANIME_GENERATIVE_STUDIO_BLUEPRINT.md",
                   "zero-studio-anime-migration/docs/IMPLEMENTATION_MILESTONE_M1.md",
+                  "zero-studio-anime-migration/README.md",
+                  "zero-studio-anime-migration/INSTALL_PATCH.md",
+                  "zero-studio-anime-migration/BASELINE.txt",
               }
               missing = required - set(names)
               if missing:
@@ -60,6 +63,9 @@ jobs:
           mkdir -p docs tests
           cp -a zero-studio-anime-migration/docs/. docs/
           cp -a zero-studio-anime-migration/tests/. tests/
+          cp zero-studio-anime-migration/README.md docs/ANIME_STUDIO_M1_README.md
+          cp zero-studio-anime-migration/INSTALL_PATCH.md docs/ANIME_STUDIO_M1_INSTALL.md
+          cp zero-studio-anime-migration/BASELINE.txt docs/ANIME_STUDIO_M1_BASELINE.txt
           rm -rf zero-studio-anime-migration zero-studio-anime-migration.zip
 
       - name: Run patch checks
@@ -73,6 +79,6 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add app/index.html app/anime-studio.js app/anime-studio.css app/anime-studio-core.mjs app/sw.js app/manifest.webmanifest docs/ANIME_GENERATIVE_STUDIO_BLUEPRINT.md docs/IMPLEMENTATION_MILESTONE_M1.md tests/anime-studio-core.test.mjs
+          git add app/index.html app/anime-studio.js app/anime-studio.css app/anime-studio-core.mjs app/sw.js app/manifest.webmanifest docs/ANIME_GENERATIVE_STUDIO_BLUEPRINT.md docs/IMPLEMENTATION_MILESTONE_M1.md docs/ANIME_STUDIO_M1_README.md docs/ANIME_STUDIO_M1_INSTALL.md docs/ANIME_STUDIO_M1_BASELINE.txt tests/anime-studio-core.test.mjs
           git commit -m "feat: migrate ZERO STUDIO to AI anime production workspace"
           git push origin HEAD:feat/anime-studio-m1
