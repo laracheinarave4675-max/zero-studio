@@ -47,3 +47,13 @@ jobs:
         run: npx playwright test tests/e2e/anime-studio.spec.js --reporter=line
       - name: Check live AnimeGen API without running inference
         run: node tests/e2e/check-gradio-api.mjs
+      - name: Run one real public AnimeGen smoke generation
+        timeout-minutes: 5
+        run: node tests/e2e/run-animegen-smoke.mjs
+      - name: Upload generated smoke-test clip
+        if: always() && hashFiles('artifacts/animegen-smoke/animegen-smoke.mp4') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: zero-studio-animegen-smoke
+          path: artifacts/animegen-smoke/
+          retention-days: 3
