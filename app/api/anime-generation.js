@@ -25,10 +25,25 @@ function expectedOrigin(req) {
   try {
     const parsedConfigured = new URL(configured);
     const parsedOrigin = new URL(origin);
-    return parsedConfigured.protocol === "https:" &&
-      parsedOrigin.protocol === "https:" &&
-      parsedConfigured.origin === parsedOrigin.origin &&
-      parsedOrigin.host.toLowerCase() === host;
+    if (
+      parsedConfigured.protocol !== "https:" ||
+      parsedOrigin.protocol !== "https:" ||
+      parsedOrigin.host.toLowerCase() !== host
+    ) return false;
+
+    // Accept the stable branch alias and Vercel's unique deployment URL
+    // for this same project/team, while rejecting other origins.
+    if (parsedConfigured.origin === parsedOrigin.origin) return true;
+    const configuredHost = parsedConfigured.hostname.toLowerCase();
+    const originHost = parsedOrigin.hostname.toLowerCase();
+    const projectPrefix = configuredHost.split("-git-")[0];
+    const teamSuffix = configuredHost.match(/(-studio-[a-z0-9]+\.vercel\.app)$/i)?.[1];
+    return Boolean(
+      projectPrefix &&
+      teamSuffix &&
+      originHost.startsWith(projectPrefix + "-") &&
+      originHost.endsWith(teamSuffix)
+    );
   } catch {
     return false;
   }

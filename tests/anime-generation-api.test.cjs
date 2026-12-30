@@ -58,6 +58,31 @@ test("generation fails closed when the HF_TOKEN server secret is missing", async
   }
 });
 
+
+test("unique Vercel deployment URL for the same preview project is accepted", async () => {
+  const previousToken = process.env.HF_TOKEN;
+  const previousOrigin = process.env.ZERO_STUDIO_APP_ORIGIN;
+  process.env.ZERO_STUDIO_APP_ORIGIN = "https://zero-studio-flux2-preview-git-feat-anime-studio-m1-studio-37a2.vercel.app";
+  delete process.env.HF_TOKEN;
+  try {
+    const deploymentHost = "zero-studio-flux2-preview-1mezb8dsb-studio-37a2.vercel.app";
+    const res = mockResponse();
+    await handler({
+      method: "POST",
+      query: { task: "image" },
+      headers: { origin: "https://" + deploymentHost, host: deploymentHost },
+      body: { prompt: "A simple anime background." }
+    }, res);
+    assert.equal(res.statusCode, 503);
+    assert.equal(res.payload.error, "server_secret_missing");
+  } finally {
+    if (previousToken === undefined) delete process.env.HF_TOKEN;
+    else process.env.HF_TOKEN = previousToken;
+    if (previousOrigin === undefined) delete process.env.ZERO_STUDIO_APP_ORIGIN;
+    else process.env.ZERO_STUDIO_APP_ORIGIN = previousOrigin;
+  }
+});
+
 test("invalid origin is rejected before any Hugging Face call", async () => {
   const previousToken = process.env.HF_TOKEN;
   const previousOrigin = process.env.ZERO_STUDIO_APP_ORIGIN;
