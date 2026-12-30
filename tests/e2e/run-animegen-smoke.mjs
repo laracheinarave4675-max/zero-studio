@@ -11,6 +11,12 @@ const SPACE_ID = "aidealab/AnimeGen-I2V";
 const PROMPT = "A small original paper kite gently sways in a bright summer sky. Soft breeze, subtle camera movement, calm hand-painted 2D anime scenery.";
 const NEGATIVE = "photorealistic, 3d, text, watermark, logo, flicker, distorted shapes";
 
+const HF_TOKEN = process.env.HF_TOKEN?.trim();
+if (!HF_TOKEN) {
+  console.log("SKIPPED: HF_TOKEN is not configured. No image was uploaded and no GPU request was sent.");
+  process.exit(0);
+}
+
 function crc32(buffer) {
   let crc = 0xffffffff;
   for (const byte of buffer) {
@@ -64,7 +70,7 @@ if (!uploadPayload || uploadPayload instanceof Promise) {
 }
 console.log(JSON.stringify({phase:"upload-prepared",space:SPACE_ID,imageBytes:imageBytes.length,imageName:imageFile.name}));
 
-const client=await Client.connect(SPACE_ID,{events:["data","status"]});
+const client=await Client.connect(SPACE_ID,{token:HF_TOKEN,events:["data","status"]});
 const submission=client.submit("/generate_video",[uploadPayload,PROMPT,NEGATIVE]);
 const statusStages=[];
 let videoInfo=null, rawOutput=null, timedOut=false;

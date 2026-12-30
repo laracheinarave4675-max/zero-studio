@@ -53,6 +53,8 @@ jobs:
         run: node tests/e2e/check-gradio-api.mjs
       - name: Run one real public AnimeGen smoke generation
         timeout-minutes: 5
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: node tests/e2e/run-animegen-smoke.mjs
       - name: Upload generated smoke-test clip
         if: always() && hashFiles('artifacts/animegen-smoke/animegen-smoke.mp4') != ''
