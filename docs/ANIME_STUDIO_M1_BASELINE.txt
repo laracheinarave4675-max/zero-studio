@@ -1,0 +1,9 @@
+Repository: laracheinarave4675-max/zero-studio
+Target branch: feat/digital-artist-engine
+Inspected base commit: 87f69cfa466de0c94619092a6ae288032e5ba439
+Target preview project: zero-studio-flux2-preview
+Target project ID: prj_DXiC289URPpw3UkCjmOV4AnW6eCk
+Latest inspected Vercel deployment: dpl_5PyV4bEXD9PyfnnXpR1a7vN99ZMM
+Latest inspected deployment commit: bfebf74954153b2737892cb421ed8277980091cc
+
+The branch and deployment are related but the deployment is behind the inspected branch. Review the exact branch head and Vercel root directory before publishing.

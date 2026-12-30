@@ -1,0 +1,590 @@
+import {
+  ANIME_IMAGE_MODEL,
+  ANIME_VIDEO_SPACE,
+  validateAnimationRequest,
+  extractGradioVideoOutput,
+  resolveGradioFileUrl,
+  makeId,
+  makeProjectManifest
+} from "./anime-studio-core.mjs";
+
+const $ = id => document.getElementById(id);
+const DB_NAME = "zero-studio-anime-library";
+const DB_VERSION = 1;
+const ASSET_STORE = "assets";
+const META_KEY = "zero-studio-anime-project-v1";
+const GRADIO_CLIENT_URL = "https://cdn.jsdelivr.net/npm/@gradio/client@2.9.0/dist/index.min.js";
+
+let state = {
+  projectName: "مشروع جديد",
+  characters: [],
+  assets: [],
+  shots: []
+};
+let dbPromise;
+let characterFile = null;
+let animationFile = null;
+let currentVideo = null;
+let activeSubmission = null;
+let gradioClient = null;
+let toastTimer;
+
+function openDatabase() {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
+    if (!("indexedDB" in window)) {
+      reject(new Error("هذا المتصفح لا يدعم حفظ الملفات محليًا."));
+      return;
+    }
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains(ASSET_STORE)) database.createObjectStore(ASSET_STORE, { keyPath: "id" });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error("تعذر فتح مكتبة الأصول المحلية."));
+  });
+  return dbPromise;
+}
+
+async function dbRequest(mode, callback) {
+  const database = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(ASSET_STORE, mode);
+    const store = transaction.objectStore(ASSET_STORE);
+    let request;
+    try { request = callback(store); }
+    catch (error) { reject(error); return; }
+    if (request) {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error || new Error("تعذر تنفيذ عملية مكتبة الأصول."));
+    } else {
+      transaction.oncomplete = () => resolve(true);
+      transaction.onerror = () => reject(transaction.error || new Error("فشلت عملية حفظ الأصول."));
+      transaction.onabort = () => reject(transaction.error || new Error("تم إلغاء عملية حفظ الأصول."));
+    }
+  });
+}
+
+const saveBlob = record => dbRequest("readwrite", store => store.put(record));
+const readBlob = id => dbRequest("readonly", store => store.get(id));
+const readAllBlobs = () => dbRequest("readonly", store => store.getAll());
+const removeBlob = id => dbRequest("readwrite", store => store.delete(id));
+
+function persistState() {
+  try {
+    localStorage.setItem(META_KEY, JSON.stringify(state));
+    $("saveIndicator").textContent = "محفوظ محليًا";
+  } catch {
+    $("saveIndicator").textContent = "تعذر حفظ البيانات";
+  }
+  updateCounters();
+}
+
+function loadState() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(META_KEY) || "null");
+    if (saved && typeof saved === "object") {
+      state = {
+        projectName: typeof saved.projectName === "string" ? saved.projectName : "مشروع جديد",
+        characters: Array.isArray(saved.characters) ? saved.characters : [],
+        assets: Array.isArray(saved.assets) ? saved.assets : [],
+        shots: Array.isArray(saved.shots) ? saved.shots : []
+      };
+    }
+  } catch { /* keep a clean project if local metadata is corrupt */ }
+  $("projectNameInput").value = state.projectName;
+  $("projectTitleTop").textContent = state.projectName;
+  $("productionProjectName").textContent = state.projectName;
+}
+
+function showToast(message, duration = 3200) {
+  const toast = $("toast");
+  toast.textContent = message;
+  toast.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove("show"), duration);
+}
+
+function setPanel(panel) {
+  const target = document.querySelector(`[data-view="${panel}"]`);
+  if (!target) return;
+  document.querySelectorAll(".panel-view").forEach(item => item.classList.toggle("active", item === target));
+  document.querySelectorAll(".nav-item").forEach(item => item.classList.toggle("active", item.dataset.panel === panel));
+  history.replaceState(null, "", `#${panel}`);
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function updateCounters() {
+  const characters = state.characters.length;
+  const assets = state.assets.length;
+  const shots = state.shots.length;
+  $("characterCountNav").textContent = characters;
+  $("assetCountNav").textContent = assets;
+  $("shotCountNav").textContent = shots;
+  $("overviewCharacterCount").textContent = characters;
+  $("overviewAssetCount").textContent = assets;
+  $("overviewShotCount").textContent = shots;
+  $("characterCount").textContent = characters;
+  $("productionShotCount").textContent = shots;
+  $("productionClipCount").textContent = state.assets.filter(asset => asset.type === "video").length;
+  $("libraryAssetCount").textContent = `${assets} عنصر`;
+}
+
+function safeText(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
+}
+
+function makeImageUrl(blob) {
+  return URL.createObjectURL(blob);
+}
+
+async function renderCharacters() {
+  const root = $("characterList");
+  const saved = state.characters;
+  if (!saved.length) {
+    root.className = "empty-state";
+    root.innerHTML = '<div class="empty-icon">◉</div><strong>لا توجد شخصيات بعد</strong><p>أضف صورة مرجعية ووصفًا حتى تبدأ مكتبة هويات الأنمي.</p>';
+    return;
+  }
+  root.className = "character-list";
+  root.replaceChildren();
+  for (const character of saved) {
+    const row = document.createElement("div");
+    row.className = "character-row";
+    const image = await readBlob(character.referenceAssetId).catch(() => null);
+    const thumb = document.createElement("img");
+    thumb.className = "character-thumb";
+    thumb.alt = `مرجع ${character.name}`;
+    if (image?.blob) thumb.src = makeImageUrl(image.blob);
+    else thumb.src = "";
+    const details = document.createElement("div");
+    details.className = "character-meta";
+    details.innerHTML = `<strong>${safeText(character.name)}</strong><small>${safeText(character.description || "لا يوجد وصف إضافي")}</small><small>مرجع محلي · ${safeText(character.createdAt.slice(0, 10))}</small>`;
+    const actions = document.createElement("div");
+    actions.className = "row-actions";
+    const use = document.createElement("button");
+    use.className = "small-button";
+    use.type = "button";
+    use.textContent = "استخدام للتحريك";
+    use.addEventListener("click", async () => {
+      const record = await readBlob(character.referenceAssetId);
+      if (!record?.blob) return showToast("تعذر العثور على ملف المرجع المحلي.");
+      setAnimationFile(new File([record.blob], `${character.name}-reference.${extensionFor(record.blob.type)}`, { type: record.blob.type }));
+      $("animationPrompt").focus();
+      setPanel("animation");
+    });
+    const remove = document.createElement("button");
+    remove.className = "small-button";
+    remove.type = "button";
+    remove.textContent = "حذف";
+    remove.addEventListener("click", () => deleteCharacter(character.id));
+    actions.append(use, remove);
+    row.append(thumb, details, actions);
+    root.append(row);
+  }
+}
+
+async function deleteCharacter(id) {
+  const character = state.characters.find(item => item.id === id);
+  if (!character) return;
+  state.characters = state.characters.filter(item => item.id !== id);
+  await removeBlob(character.referenceAssetId).catch(() => {});
+  persistState();
+  await renderCharacters();
+  showToast("تم حذف مرجع الشخصية من هذه المكتبة.");
+}
+
+function extensionFor(type) {
+  if (type === "image/png") return "png";
+  if (type === "image/webp") return "webp";
+  if (type === "video/mp4") return "mp4";
+  return "jpg";
+}
+
+function setCharacterFile(file) {
+  characterFile = file || null;
+  const preview = $("characterReferencePreview");
+  preview.replaceChildren();
+  if (!characterFile) {
+    preview.hidden = true;
+    return;
+  }
+  const image = document.createElement("img");
+  image.src = makeImageUrl(characterFile);
+  image.alt = "معاينة المرجع";
+  preview.append(image);
+  preview.hidden = false;
+}
+
+function setAnimationFile(file) {
+  animationFile = file || null;
+  const preview = $("animationImagePreview");
+  preview.replaceChildren();
+  if (!animationFile) {
+    preview.hidden = true;
+    $("generateAnimationButton").disabled = true;
+    return;
+  }
+  const image = document.createElement("img");
+  image.src = makeImageUrl(animationFile);
+  image.alt = "الصورة التي ستُستخدم كبداية للتحريك";
+  preview.append(image);
+  preview.hidden = false;
+  updateAnimationButton();
+}
+
+function updateAnimationButton() {
+  const valid = validateAnimationRequest({
+    file: animationFile,
+    prompt: $("animationPrompt").value,
+    consent: $("spaceConsent").checked
+  });
+  $("generateAnimationButton").disabled = !valid.ok || Boolean(activeSubmission);
+}
+
+function setAnimationStatus(label, type = "planned") {
+  const pill = $("animationStatusPill");
+  pill.textContent = label;
+  pill.className = `status-pill ${type}`;
+}
+
+function showProgress(label, queuePosition = "", width = 18) {
+  $("generationProgress").hidden = false;
+  $("generationStatus").textContent = label;
+  $("generationQueuePosition").textContent = queuePosition;
+  $("generationProgressBar").style.width = `${Math.max(7, Math.min(100, width))}%`;
+}
+
+function hideProgress() {
+  $("generationProgress").hidden = true;
+  $("generationProgressBar").style.width = "0%";
+}
+
+function findVideoUrl(output) {
+  const extracted = extractGradioVideoOutput(output);
+  if (!extracted) return null;
+  const url = resolveGradioFileUrl(extracted.url);
+  return url ? { ...extracted, url } : null;
+}
+
+async function loadGradioClient() {
+  if (gradioClient) return gradioClient;
+  const module = await import(GRADIO_CLIENT_URL);
+  if (!module.Client || !module.handle_file) throw new Error("تعذر تحميل موصل Gradio الرسمي.");
+  return module;
+}
+
+async function renderVideoResult(videoInfo, prompt, inputName) {
+  const output = $("videoOutput");
+  const video = document.createElement("video");
+  video.controls = true;
+  video.playsInline = true;
+  video.preload = "metadata";
+  video.src = videoInfo.url;
+  output.replaceChildren(video);
+  currentVideo = { ...videoInfo, prompt, inputName, createdAt: new Date().toISOString() };
+  $("videoActions").hidden = false;
+  setAnimationStatus("اكتمل التوليد", "ready");
+  hideProgress();
+}
+
+async function runAnimation(event) {
+  event.preventDefault();
+  const validation = validateAnimationRequest({
+    file: animationFile,
+    prompt: $("animationPrompt").value,
+    consent: $("spaceConsent").checked
+  });
+  if (!validation.ok) {
+    const messages = {
+      missing: "اختر صورة أولًا.", type: "نوع الصورة غير مدعوم. استخدم PNG أو JPG أو WebP.",
+      size: "حجم الصورة يجب ألا يتجاوز 12MB.", prompt: "اكتب وصف الحركة.",
+      "prompt-size": "وصف الحركة طويل جدًا.", consent: "يجب الموافقة على إرسال الصورة إلى المساحة العامة."
+    };
+    showToast(messages[validation.reason] || "راجع مدخلات اللقطة.");
+    return;
+  }
+
+  currentVideo = null;
+  $("videoActions").hidden = true;
+  $("videoOutput").innerHTML = '<div class="video-placeholder"><span>…</span><strong>نجهّز طلب التحريك</strong><p>سيظهر المقطع عند انتهاء المعالجة.</p></div>';
+  $("generateAnimationButton").disabled = true;
+  $("cancelAnimationButton").hidden = false;
+  setAnimationStatus("في قائمة الانتظار", "pending");
+  showProgress("تحميل موصل التحريك...", "", 10);
+  let client;
+  try {
+    const { Client, handle_file } = await loadGradioClient();
+    showProgress("الاتصال بمساحة AnimeGen...", "", 16);
+    client = await Client.connect(ANIME_VIDEO_SPACE.id);
+    gradioClient = client;
+    showProgress("رفع الصورة المرجعية إلى Hugging Face...", "", 23);
+    activeSubmission = client.submit("/generate_video", [
+      handle_file(animationFile),
+      validation.prompt,
+      $("animationNegativePrompt").value.trim()
+    ]);
+    for await (const message of activeSubmission) {
+      if (message.type === "status") {
+        const position = Number.isFinite(message.position) ? `الموقع في الصف: ${message.position + 1}` : "";
+        const stage = message.stage === "pending" ? "في قائمة انتظار GPU..." :
+          message.stage === "generating" ? "النموذج يعمل على تحريك اللقطة..." :
+          message.stage === "complete" ? "استلمنا النتيجة..." : "معالجة الطلب...";
+        const width = message.stage === "pending" ? 34 : message.stage === "generating" ? 68 : 90;
+        showProgress(stage, position, width);
+        setAnimationStatus(message.stage === "generating" ? "قيد التحريك" : "قيد المعالجة", "pending");
+      } else if (message.type === "data") {
+        const videoInfo = findVideoUrl(message.data);
+        if (!videoInfo) throw new Error("انتهى الطلب لكن لم نتمكن من استخراج رابط ملف الفيديو من استجابة المساحة.");
+        await renderVideoResult(videoInfo, validation.prompt, animationFile.name);
+      } else if (message.type === "error") {
+        throw new Error(typeof message.data === "string" ? message.data : "رفضت مساحة التحريك الطلب.");
+      }
+    }
+    if (!currentVideo) throw new Error("انتهت جلسة المساحة دون نتيجة فيديو قابلة للعرض.");
+    showToast("اكتمل المقطع. راجعه قبل اعتماده في الإنتاج.");
+  } catch (error) {
+    const message = String(error?.message || error);
+    setAnimationStatus("تعذر التوليد", "pending");
+    hideProgress();
+    showToast(message.length > 180 ? `${message.slice(0, 177)}...` : message, 5200);
+    $("videoOutput").innerHTML = '<div class="video-placeholder"><span>!</span><strong>لم يكتمل توليد المقطع</strong><p>قد تكون الحصة اليومية نفدت أو المساحة غير متاحة. لم نستدعِ أي خدمة مدفوعة بديلة.</p><a href="https://huggingface.co/spaces/aidealab/AnimeGen-I2V" target="_blank" rel="noopener" class="outline-link">فتح مساحة النموذج للتحقق ↗</a></div>';
+  } finally {
+    activeSubmission = null;
+    $("cancelAnimationButton").hidden = true;
+    updateAnimationButton();
+  }
+}
+
+function cancelAnimation() {
+  try { activeSubmission?.cancel?.(); } catch { /* ignore cancellation errors */ }
+  activeSubmission = null;
+  setAnimationStatus("تم إلغاء الطلب", "planned");
+  hideProgress();
+  $("cancelAnimationButton").hidden = true;
+  updateAnimationButton();
+  showToast("تم إرسال طلب الإلغاء. قد يستغرق إيقاف المهمة لحظات.");
+}
+
+async function saveCurrentClip() {
+  if (!currentVideo) return showToast("لا يوجد مقطع لحفظه.");
+  const id = makeId("clip");
+  const asset = {
+    id,
+    type: "video",
+    name: `لقطة ${state.shots.length + 1}`,
+    url: currentVideo.url,
+    source: "Hugging Face Space: aidealab/AnimeGen-I2V",
+    model: "aidealab/AnimeGen-I2V",
+    prompt: currentVideo.prompt,
+    inputName: currentVideo.inputName,
+    createdAt: currentVideo.createdAt,
+    persistence: "remote-space-url"
+  };
+  state.assets.unshift(asset);
+  state.shots.push({ id: makeId("shot"), assetId: id, name: asset.name, prompt: currentVideo.prompt, createdAt: asset.createdAt });
+  persistState();
+  await renderAssets();
+  renderShots();
+  showToast("حُفظت بيانات المقطع في مكتبة المشروع. نزّل MP4 للاحتفاظ الدائم به.");
+}
+
+async function downloadCurrentVideo() {
+  if (!currentVideo) return;
+  try {
+    const response = await fetch(currentVideo.url);
+    if (!response.ok) throw new Error("تعذر تنزيل الملف من المساحة.");
+    const blob = await response.blob();
+    const localUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = localUrl;
+    anchor.download = currentVideo.name || "zero-studio-anime-clip.mp4";
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(localUrl), 60000);
+  } catch {
+    window.open(currentVideo.url, "_blank", "noopener");
+    showToast("فتحنا ملف الفيديو في نافذة جديدة. استخدم قائمة المتصفح لحفظه.");
+  }
+}
+
+async function renderAssets() {
+  const grid = $("assetLibraryGrid");
+  if (!state.assets.length) {
+    grid.className = "asset-grid empty-state";
+    grid.innerHTML = '<div class="empty-icon">▦</div><strong>المكتبة فارغة</strong><p>احفظ شخصية أو مقطعًا ليظهر هنا.</p>';
+    return;
+  }
+  grid.className = "asset-grid";
+  grid.replaceChildren();
+  for (const asset of state.assets) {
+    const card = document.createElement("article");
+    card.className = "asset-card";
+    const preview = document.createElement("div");
+    preview.className = "asset-preview";
+    if (asset.type === "video" && asset.url) {
+      const video = document.createElement("video");
+      video.src = asset.url;
+      video.muted = true;
+      video.preload = "metadata";
+      preview.append(video);
+    } else if (asset.fileId) {
+      const stored = await readBlob(asset.fileId).catch(() => null);
+      if (stored?.blob) {
+        const img = document.createElement("img");
+        img.src = makeImageUrl(stored.blob);
+        img.alt = asset.name;
+        preview.append(img);
+      }
+    }
+    const body = document.createElement("div");
+    body.className = "asset-body";
+    body.innerHTML = `<strong>${safeText(asset.name)}</strong><small>${asset.type === "video" ? "مقطع فيديو · " : "صورة · "}${safeText((asset.createdAt || "").slice(0, 10))}</small>`;
+    const actions = document.createElement("div");
+    actions.className = "asset-actions";
+    const remove = document.createElement("button");
+    remove.className = "small-button";
+    remove.type = "button";
+    remove.textContent = "حذف";
+    remove.addEventListener("click", () => deleteAsset(asset.id));
+    actions.append(remove);
+    body.append(actions);
+    card.append(preview, body);
+    grid.append(card);
+  }
+}
+
+async function deleteAsset(id) {
+  const asset = state.assets.find(item => item.id === id);
+  if (!asset) return;
+  state.assets = state.assets.filter(item => item.id !== id);
+  state.shots = state.shots.filter(item => item.assetId !== id);
+  if (asset.fileId) await removeBlob(asset.fileId).catch(() => {});
+  persistState();
+  await renderAssets();
+  renderShots();
+  showToast("تم حذف الأصل من المشروع.");
+}
+
+function renderShots() {
+  const root = $("shotBoard");
+  const shots = state.shots;
+  if (!shots.length) {
+    root.className = "empty-state";
+    root.innerHTML = '<div class="empty-icon">▤</div><strong>لا توجد لقطات بعد</strong><p>أنشئ أول مقطع من استوديو التحريك ثم احفظه في مكتبة الأصول.</p>';
+    return;
+  }
+  root.className = "shot-list";
+  root.replaceChildren();
+  for (const shot of shots) {
+    const asset = state.assets.find(item => item.id === shot.assetId);
+    const row = document.createElement("div");
+    row.className = "shot-row";
+    const thumb = document.createElement("video");
+    thumb.className = "shot-thumb";
+    thumb.src = asset?.url || "";
+    thumb.muted = true;
+    thumb.preload = "metadata";
+    const details = document.createElement("div");
+    details.innerHTML = `<strong>${safeText(shot.name)}</strong><small>${safeText(shot.prompt)}</small>`;
+    const deleteButton = document.createElement("button");
+    deleteButton.className = "small-button";
+    deleteButton.type = "button";
+    deleteButton.textContent = "إزالة من اللوحة";
+    deleteButton.addEventListener("click", () => {
+      state.shots = state.shots.filter(item => item.id !== shot.id);
+      persistState();
+      renderShots();
+    });
+    row.append(thumb, details, deleteButton);
+    root.append(row);
+  }
+}
+
+function exportProject() {
+  const manifest = makeProjectManifest(state);
+  const blob = new Blob([JSON.stringify(manifest, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `${(state.projectName || "zero-studio-project").replace(/[^\p{L}\p{N}-]+/gu, "-").slice(0, 60)}.json`;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+  showToast("تم تصدير بيان المشروع. ملفات الفيديو تُحفظ منفصلة بصيغة MP4.");
+}
+
+function bindEvents() {
+  document.querySelectorAll("[data-panel]").forEach(button => button.addEventListener("click", () => setPanel(button.dataset.panel)));
+  document.querySelectorAll("[data-go]").forEach(button => button.addEventListener("click", () => setPanel(button.dataset.go)));
+  $("projectNameInput").addEventListener("input", event => {
+    state.projectName = event.target.value.slice(0, 80) || "مشروع جديد";
+    $("projectTitleTop").textContent = state.projectName;
+    $("productionProjectName").textContent = state.projectName;
+    persistState();
+  });
+  $("characterReferenceInput").addEventListener("change", event => {
+    const file = event.target.files?.[0] || null;
+    if (file && file.size > 12 * 1024 * 1024) {
+      event.target.value = "";
+      return showToast("حجم المرجع أكبر من 12MB.");
+    }
+    setCharacterFile(file);
+  });
+  $("characterForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!characterFile) return showToast("أضف صورة مرجعية للشخصية أولًا.");
+    const name = $("characterName").value.trim();
+    if (!name) return showToast("اسم الشخصية مطلوب.");
+    try {
+      const fileId = makeId("character-image");
+      await saveBlob({ id: fileId, blob: characterFile, name: characterFile.name, type: characterFile.type, createdAt: new Date().toISOString() });
+      state.characters.push({ id: makeId("character"), name, description: $("characterDescription").value.trim(), referenceAssetId: fileId, createdAt: new Date().toISOString(), approval: "pending-human-review" });
+      persistState();
+      await renderCharacters();
+      event.target.reset();
+      setCharacterFile(null);
+      showToast("حُفظت الشخصية في المكتبة المحلية. راجع المرجع قبل اعتماده.");
+    } catch (error) {
+      showToast(String(error?.message || error));
+    }
+  });
+  $("animationImageInput").addEventListener("change", event => {
+    const file = event.target.files?.[0] || null;
+    if (file && file.size > 12 * 1024 * 1024) {
+      event.target.value = "";
+      return showToast("حجم الصورة أكبر من 12MB.");
+    }
+    setAnimationFile(file);
+  });
+  ["animationPrompt", "spaceConsent"].forEach(id => $(id).addEventListener(id === "animationPrompt" ? "input" : "change", updateAnimationButton));
+  $("animationForm").addEventListener("submit", runAnimation);
+  $("cancelAnimationButton").addEventListener("click", cancelAnimation);
+  $("downloadVideoButton").addEventListener("click", downloadCurrentVideo);
+  $("saveClipToLibraryButton").addEventListener("click", saveCurrentClip);
+  $("exportProjectButton").addEventListener("click", exportProject);
+  window.addEventListener("hashchange", () => setPanel(location.hash.slice(1) || "overview"));
+}
+
+async function init() {
+  loadState();
+  bindEvents();
+  updateCounters();
+  await Promise.all([renderCharacters(), renderAssets()]);
+  renderShots();
+  const initialPanel = location.hash.slice(1);
+  if (initialPanel) setPanel(initialPanel);
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
+  try { await openDatabase(); }
+  catch { showToast("التخزين المحلي غير متاح؛ بعض ميزات المكتبة لن تعمل."); }
+}
+
+init().catch(error => {
+  console.error("ZERO_STUDIO_INIT_FAILED", error);
+  showToast("تعذر بدء الاستوديو. حدّث الصفحة وحاول مجددًا.", 5000);
+});
