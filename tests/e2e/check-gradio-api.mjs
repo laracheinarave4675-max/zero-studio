@@ -4,7 +4,7 @@ const spaceId = "aidealab/AnimeGen-I2V";
 const client = await Client.connect(spaceId);
 const api = await client.view_api();
 const endpoints = api?.named_endpoints || {};
-const endpointName = Object.keys(endpoints).find(name => name.replace(/^\\/+/, "") === "generate_video");
+const endpointName = Object.keys(endpoints).find(name => (name === "/generate_video" || name === "generate_video"));
 
 if (!endpointName) {
   throw new Error(`Live Space does not expose generate_video. Available endpoints: ${Object.keys(endpoints).join(", ") || "(none)"}`);
