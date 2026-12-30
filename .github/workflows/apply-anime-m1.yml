@@ -6,7 +6,6 @@ on:
       - feat/anime-studio-m1
     paths:
       - zero-studio-anime-migration.zip
-      - .github/workflows/apply-anime-m1.yml
 
 permissions:
   contents: write
