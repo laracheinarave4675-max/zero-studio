@@ -1,39 +1,50 @@
-# ZERO STUDIO — Anime Studio migration patch
+# ZERO STUDIO — Anime Studio M1
 
-This archive begins the transition from the legacy drawing workspace to an AI-assisted anime production studio.
+**Status:** M1 has been committed to GitHub and deployed to a Vercel Preview environment. This is not the production release.
 
-## Included in this patch
+## Source and deployment
 
-- New Arabic RTL, mobile-first ZERO STUDIO workspace.
-- Character reference library with local IndexedDB storage.
-- Z-Anime image-generation panel with the correct selected model and an explicit disabled state until a free inference endpoint is verified.
-- AnimeGen I2V animation panel connected to the public AIdeaLab Hugging Face Space through the official `@gradio/client` browser package.
-- Explicit consent before a reference image is sent to the public Space.
-- Queue/progress states, video preview, download attempt, local project metadata and JSON manifest export.
+- Repository: `laracheinarave4675-max/zero-studio`
+- Branch: `feat/anime-studio-m1`
+- Implementation commit: `b45d4abc434575b8a0cfe2320e8f53d477489d3e`
+- Latest branch head after temporary transfer-file cleanup: `edef0774bdb68f1b41b2f20c93bef70cc313ba80`
+- Latest verified Preview deployment: `dpl_4xhLEXXXxFSYnx6dTTYwcVZSrmBr`
+- Preview URL: https://zero-studio-flux2-preview-gucuhcypu-studio-37a2.vercel.app
+- Branch alias: https://zero-studio-flux2-preview-git-feat-anime-studio-m1-studio-37a2.vercel.app
+
+The Vercel deployment was reported as `READY` and was created from the M1 feature branch. Production was not changed.
+
+## Included
+
+- Arabic RTL, mobile-first anime production workspace.
+- Character reference library using local IndexedDB storage.
+- AnimeGen I2V panel using the official `@gradio/client` browser package and a public Hugging Face Space.
+- Explicit consent before sending a selected reference image and prompt to that public Space.
+- Queue/progress display, generated-video preview, download attempt, asset library, shot metadata, and JSON project manifest export.
 - Updated PWA shell cache list.
-- Blueprint, M1 milestone report and seven unit tests.
+- Architecture blueprint, milestone report, and unit tests.
 
-## Important limitations
+## Verification completed
 
-- The ZIP is a local patch, not a GitHub commit. GitHub writes were rejected by the connected integration with HTTP 403, so the files have not been added to the user's repository.
-- The AnimeGen integration is coded but still needs a real browser request test. The public Space may queue, throttle, require Hugging Face session eligibility, or become unavailable.
-- Z-Anime is selected but not connected. No trustworthy free public inference endpoint for this exact checkpoint was confirmed. Its button stays disabled rather than silently substituting FLUX or a paid provider.
-- No live Vercel deployment or Android test has been performed.
-- Legacy vector files are not deleted in this first migration patch. The replacement entry point does not import the legacy drawing engine. Delete vector-only modules only after the preview and Android acceptance checks pass.
-- Video editing, multi-shot composition, audio, FFmpeg processing and final film export remain later milestones.
+- ZIP integrity check passed.
+- GitHub Actions successfully reassembled and extracted the patch.
+- JavaScript syntax checks passed for `app/anime-studio.js` and `app/anime-studio-core.mjs`.
+- All 7 M1 unit tests passed.
+- `git diff --check` passed.
+- Vercel Preview deployment reached `READY`.
 
-## Apply target
+These checks do not constitute an Android device acceptance test or a live model-inference test.
 
-Repository: `laracheinarave4675-max/zero-studio`  
-Base branch: `feat/digital-artist-engine`  
-Base commit inspected: `87f69cfa466de0c94619092a6ae288032e5ba439`
+## Known limitations / next milestone
 
-See `INSTALL_PATCH.md` and `docs/IMPLEMENTATION_MILESTONE_M1.md` before applying.
+- **Z-Anime image generation is not connected yet.** Its UI remains disabled until a verified free inference endpoint is available. No paid provider or automatic paid fallback is configured.
+- **AnimeGen I2V is integration-coded but not live acceptance-tested from the deployed browser.** The public Space can queue, throttle, require an eligible Hugging Face session, or become unavailable. A completed inference and MP4 download have not yet been verified end-to-end.
+- **Android/mobile interaction testing remains outstanding.** The responsive layout has not been accepted on a physical Android device.
+- Production deployment is deliberately withheld until these acceptance checks pass.
+- Legacy vector source files remain in the repository for rollback. The new `app/index.html` entry point no longer imports the legacy drawing workspace. Delete vector-only modules only after the replacement has passed browser and Android checks.
+- Full video editing, audio, FFmpeg processing, multi-shot assembly, and final film export are later milestones.
 
-## Local verification
+## Model choices
 
-```bash
-node --test tests/anime-studio-core.test.mjs
-node --check app/anime-studio.js
-node --check app/anime-studio-core.mjs
-```
+- Image model selected: [SeeSee21/Z-Anime](https://huggingface.co/SeeSee21/Z-Anime). It is selected in the product but is not connected to inference.
+- Video model selected: [aidealab/AnimeGen-I2V](https://huggingface.co/spaces/aidealab/AnimeGen-I2V). The UI calls the public shared Space only after explicit user consent.
