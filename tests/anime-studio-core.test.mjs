@@ -2,9 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   ANIME_IMAGE_MODEL,
+  ANIME_IMAGE_SPACE,
   ANIME_VIDEO_SPACE,
   validateImageFile,
   validateAnimationRequest,
+  extractGradioImageOutput,
   extractGradioVideoOutput,
   resolveGradioFileUrl,
   makeProjectManifest
@@ -14,7 +16,9 @@ const image = (overrides = {}) => ({ type: "image/png", size: 1024, name: "ref.p
 
 test("the selected open image and video model IDs are explicit", () => {
   assert.equal(ANIME_IMAGE_MODEL.id, "SeeSee21/Z-Anime");
-  assert.equal(ANIME_VIDEO_SPACE.id, "aidealab/AnimeGen-I2V");
+  assert.equal(ANIME_IMAGE_SPACE.id, "Laracheina/zero-studio-z-anime-image");
+  assert.equal(ANIME_VIDEO_SPACE.id, "Laracheina/zero-studio-anime-video");
+  assert.equal(ANIME_VIDEO_SPACE.modelId, "aidealab/AnimeGen-I2V");
   assert.equal(ANIME_VIDEO_SPACE.defaultDurationSeconds, 3);
   assert.equal(ANIME_VIDEO_SPACE.defaultFps, 16);
 });
@@ -38,6 +42,14 @@ test("animation requests require a supported image, prompt and explicit public-s
   assert.equal(validateAnimationRequest({ file: image(), prompt: "x".repeat(701), consent: true }).reason, "prompt-size");
 });
 
+test("Gradio image outputs are normalized from common Image component shapes", () => {
+  assert.deepEqual(extractGradioImageOutput([{ url: "https://example.test/out.webp", orig_name: "out.webp" }, "ok"]), {
+    url: "https://example.test/out.webp", name: "out.webp"
+  });
+  assert.equal(extractGradioImageOutput([{ image: { url: "https://example.test/image.png" } }]).url, "https://example.test/image.png");
+  assert.equal(extractGradioImageOutput([]), null);
+});
+
 test("Gradio video outputs are normalized from common Video component shapes", () => {
   assert.deepEqual(extractGradioVideoOutput([{ url: "https://example.test/out.mp4", orig_name: "out.mp4" }]), {
     url: "https://example.test/out.mp4", name: "out.mp4"
@@ -48,8 +60,9 @@ test("Gradio video outputs are normalized from common Video component shapes", (
 
 test("Gradio file URLs stay scoped to the expected Space", () => {
   assert.equal(resolveGradioFileUrl("https://example.test/a.mp4"), "https://example.test/a.mp4");
-  assert.equal(resolveGradioFileUrl("/file=/tmp/a.mp4"), "https://aidealab-animegen-i2v.hf.space/file=/tmp/a.mp4");
-  assert.equal(resolveGradioFileUrl("/tmp/a.mp4"), "https://aidealab-animegen-i2v.hf.space/file=/tmp/a.mp4");
+  assert.equal(resolveGradioFileUrl("/file=/tmp/a.mp4"), "https://laracheina-zero-studio-anime-video.hf.space/file=/tmp/a.mp4");
+  assert.equal(resolveGradioFileUrl("/tmp/a.mp4"), "https://laracheina-zero-studio-anime-video.hf.space/file=/tmp/a.mp4");
+  assert.equal(resolveGradioFileUrl("/file=/tmp/a.webp", ANIME_IMAGE_SPACE.id), "https://laracheina-zero-studio-z-anime-image.hf.space/file=/tmp/a.webp");
   assert.equal(resolveGradioFileUrl("/tmp/a.mp4", "other/model"), "https://other-model.hf.space/file=/tmp/a.mp4");
   assert.equal(resolveGradioFileUrl("javascript:alert(1)"), "");
 });
@@ -64,6 +77,6 @@ test("project manifest carries only project metadata and selected model provenan
   assert.equal(manifest.format, "zero-studio-anime-project");
   assert.equal(manifest.project.name, "Test Anime");
   assert.equal(manifest.models.image.id, "SeeSee21/Z-Anime");
-  assert.equal(manifest.models.video.id, "aidealab/AnimeGen-I2V");
+  assert.equal(manifest.models.video.id, "Laracheina/zero-studio-anime-video");
   assert.equal(manifest.exportedAt, "2026-12-30T00:00:00.000Z");
 });

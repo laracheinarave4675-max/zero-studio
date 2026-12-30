@@ -2,15 +2,21 @@ export const ANIME_IMAGE_MODEL = Object.freeze({
   id: "SeeSee21/Z-Anime",
   task: "text-to-image",
   license: "Apache-2.0 (as declared by the model card)",
-  status: "selected-not-connected",
+  status: "connected",
   url: "https://huggingface.co/SeeSee21/Z-Anime"
 });
 
+export const ANIME_IMAGE_SPACE = Object.freeze({
+  id: "Laracheina/zero-studio-z-anime-image",
+  url: "https://huggingface.co/spaces/Laracheina/zero-studio-z-anime-image"
+});
+
 export const ANIME_VIDEO_SPACE = Object.freeze({
-  id: "aidealab/AnimeGen-I2V",
+  id: "Laracheina/zero-studio-anime-video",
+  modelId: "aidealab/AnimeGen-I2V",
   task: "image-to-video",
-  license: "Apache-2.0 (as declared by the Space/model cards)",
-  url: "https://huggingface.co/spaces/aidealab/AnimeGen-I2V",
+  license: "Apache-2.0 (as declared by the model card)",
+  url: "https://huggingface.co/spaces/Laracheina/zero-studio-anime-video",
   defaultDurationSeconds: 3,
   defaultFps: 16,
   defaultWidth: 832,
@@ -36,6 +42,23 @@ export function validateAnimationRequest({ file, prompt, consent }) {
   if (cleanPrompt.length > MAX_PROMPT_LENGTH) return { ok: false, reason: "prompt-size" };
   if (consent !== true) return { ok: false, reason: "consent" };
   return { ok: true, prompt: cleanPrompt };
+}
+
+export function extractGradioImageOutput(data) {
+  const first = Array.isArray(data) ? data[0] : data;
+  if (typeof first === "string") return { url: first, name: "zero-studio-image.webp" };
+  if (!first || typeof first !== "object") return null;
+  const candidates = [first, first.image, first.output, first.file].filter(Boolean);
+  for (const candidate of candidates) {
+    if (typeof candidate === "string") return { url: candidate, name: "zero-studio-image.webp" };
+    if (typeof candidate === "object") {
+      const url = candidate.url || candidate.path || candidate.name;
+      if (typeof url === "string" && url.trim()) {
+        return { url: url.trim(), name: String(candidate.orig_name || candidate.name || "zero-studio-image.webp") };
+      }
+    }
+  }
+  return null;
 }
 
 export function extractGradioVideoOutput(data) {

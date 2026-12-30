@@ -45,21 +45,7 @@ jobs:
         env:
           BASE_URL: http://127.0.0.1:4173
         run: npx playwright test tests/e2e/anime-studio.spec.js --reporter=line
-      - name: Syntax-check live AnimeGen smoke scripts
+      - name: Keep live GPU generation out of routine CI
         run: |
-          node --check tests/e2e/check-gradio-api.mjs
-          node --check tests/e2e/run-animegen-smoke.mjs
-      - name: Check live AnimeGen API without running inference
-        run: node tests/e2e/check-gradio-api.mjs
-      - name: Run one real public AnimeGen smoke generation
-        timeout-minutes: 5
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: node tests/e2e/run-animegen-smoke.mjs
-      - name: Upload generated smoke-test clip
-        if: always() && hashFiles('artifacts/animegen-smoke/animegen-smoke.mp4') != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: zero-studio-animegen-smoke
-          path: artifacts/animegen-smoke/
-          retention-days: 3
+          echo "Routine CI uses mocked Gradio responses only."
+          echo "Live image/video inference is run deliberately so CI cannot consume the daily ZeroGPU quota."
