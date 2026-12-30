@@ -5,7 +5,7 @@ on:
     branches:
       - feat/anime-studio-m1
     paths:
-      - zero-studio-anime-migration.zip
+      - m1-patch-parts/READY
 
 permissions:
   contents: write
@@ -24,6 +24,11 @@ jobs:
         with:
           ref: feat/anime-studio-m1
           token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Reassemble archive and verify checksum
+        run: |
+          cat m1-patch-parts/part-*.b64 | tr -d '\\n' | base64 --decode > zero-studio-anime-migration.zip
+          echo "7db6aabff247ef0310b4ac1b0600e6c4bcf7f8f0  zero-studio-anime-migration.zip" | sha1sum --check
 
       - name: Validate and extract patch archive
         run: |
@@ -66,7 +71,7 @@ jobs:
           cp zero-studio-anime-migration/README.md docs/ANIME_STUDIO_M1_README.md
           cp zero-studio-anime-migration/INSTALL_PATCH.md docs/ANIME_STUDIO_M1_INSTALL.md
           cp zero-studio-anime-migration/BASELINE.txt docs/ANIME_STUDIO_M1_BASELINE.txt
-          rm -rf zero-studio-anime-migration zero-studio-anime-migration.zip
+          rm -rf zero-studio-anime-migration zero-studio-anime-migration.zip m1-patch-parts
 
       - name: Run patch checks
         run: |
