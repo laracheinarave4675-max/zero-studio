@@ -7,10 +7,7 @@
 - Repository: `laracheinarave4675-max/zero-studio`
 - Branch: `feat/anime-studio-m1`
 - Implementation commit: `b45d4abc434575b8a0cfe2320e8f53d477489d3e`
-- Latest branch head after temporary transfer-file cleanup: `edef0774bdb68f1b41b2f20c93bef70cc313ba80`
-- Latest verified Preview deployment: `dpl_4xhLEXXXxFSYnx6dTTYwcVZSrmBr`
-- Preview URL: https://zero-studio-flux2-preview-gucuhcypu-studio-37a2.vercel.app
-- Branch alias: https://zero-studio-flux2-preview-git-feat-anime-studio-m1-studio-37a2.vercel.app
+- Preview URL (stable branch alias; follows the latest deployment on this branch): https://zero-studio-flux2-preview-git-feat-anime-studio-m1-studio-37a2.vercel.app
 
 The Vercel deployment was reported as `READY` and was created from the M1 feature branch. Production was not changed.
 
