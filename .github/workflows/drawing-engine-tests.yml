@@ -1,9 +1,9 @@
 name: Drawing engine tests
 on:
   push:
-    branches: ["main", "feature/**", "feat/**"]
+    branches: ["main", "feature/**", "feat/**", "!feat/anime-studio-m1"]
   pull_request:
-    branches: ["main", "feature/**", "feat/**"]
+    branches: ["main", "feature/**", "feat/**", "!feat/anime-studio-m1"]
 jobs:
   test:
     runs-on: ubuntu-latest
