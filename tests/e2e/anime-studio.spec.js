@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 
-const BASE_URL = process.env.BASE_URL || "https://zero-studio-flux2-preview-gucuhcypu-studio-37a2.vercel.app";
+const BASE_URL = process.env.BASE_URL || "http://127.0.0.1:4173";
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP9sAAAAASUVORK5CYII=",
   "base64"
