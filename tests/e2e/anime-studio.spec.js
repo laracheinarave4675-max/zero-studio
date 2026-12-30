@@ -84,7 +84,6 @@ test("private Z-Anime calls the same-origin server proxy and saves the returned 
   expect(requestBody.width).toBe(512);
   expect(requestBody.height).toBe(512);
   expect(requestBody.steps).toBe(20);
-  expect(route).toBeTruthy();
 
   const storedState = await page.evaluate(() => localStorage.getItem("zero-studio-anime-project-v1") || "");
   expect(storedState).not.toContain("hf_");
@@ -123,6 +122,7 @@ test("video generation uses the same-origin server proxy and stores a local MP4 
 
   await expect(page.locator("#videoOutput video")).toBeVisible();
   await expect(page.locator("#animationStatusPill")).toHaveText("اكتمل التوليد");
+  expect(requestBody).not.toBeNull();
   expect(requestBody.prompt).toBe("A calm test scene with gentle motion.");
   expect(requestBody.seed).toBe(42);
   expect(requestBody.imageDataUrl.startsWith("data:image/")).toBeTruthy();

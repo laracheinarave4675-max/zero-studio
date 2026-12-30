@@ -466,23 +466,21 @@ async function runImageGeneration() {
 
 async function fileToDataUrl(file) {
   let blob = file;
-  if (typeof createImageBitmap === "function") {
+  if (blob.size > 1.8 * 1024 * 1024 && typeof createImageBitmap === "function") {
     let bitmap;
     try {
       bitmap = await createImageBitmap(file);
       const maxDimension = 1280;
       const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
-      if (scale < 1 || blob.size > 1.8 * 1024 * 1024) {
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.max(1, Math.round(bitmap.width * Math.min(scale, 1)));
-        canvas.height = Math.max(1, Math.round(bitmap.height * Math.min(scale, 1)));
-        const context = canvas.getContext("2d");
-        if (!context) throw new Error("تعذر تجهيز الصورة للتحريك.");
-        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-        const toBlob = quality => new Promise(resolve => canvas.toBlob(resolve, "image/webp", quality));
-        blob = await toBlob(0.9) || await toBlob(0.8) || blob;
-        if (blob.size > 2.8 * 1024 * 1024) blob = await toBlob(0.72) || blob;
-      }
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * Math.min(scale, 1)));
+      canvas.height = Math.max(1, Math.round(bitmap.height * Math.min(scale, 1)));
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("تعذر تجهيز الصورة للتحريك.");
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const toBlob = quality => new Promise(resolve => canvas.toBlob(resolve, "image/webp", quality));
+      blob = await toBlob(0.9) || await toBlob(0.8) || blob;
+      if (blob.size > 2.8 * 1024 * 1024) blob = await toBlob(0.72) || blob;
     } finally {
       bitmap?.close?.();
     }
