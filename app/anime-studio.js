@@ -317,7 +317,7 @@ async function runAnimation(event) {
   try {
     const { Client, handle_file } = await loadGradioClient();
     showProgress("الاتصال بمساحة AnimeGen...", "", 16);
-    client = await Client.connect(ANIME_VIDEO_SPACE.id);
+    client = await Client.connect(ANIME_VIDEO_SPACE.id, { events: ["data", "status"] });
     gradioClient = client;
     showProgress("رفع الصورة المرجعية إلى Hugging Face...", "", 23);
     activeSubmission = client.submit("/generate_video", [

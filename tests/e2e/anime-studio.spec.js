@@ -73,8 +73,9 @@ test("I2V UI validates consent, handles Gradio job events and saves a generated 
       return { name: file.name, type: file.type, size: file.size };
     }
     export class Client {
-      static async connect(spaceId) {
+      static async connect(spaceId, options) {
         window.__testGradioSpace = spaceId;
+        window.__testGradioEvents = options?.events || [];
         return new Client();
       }
       submit(endpoint, inputs) {
@@ -121,6 +122,7 @@ test("I2V UI validates consent, handles Gradio job events and saves a generated 
   await expect(page.locator("#videoOutput video")).toBeVisible();
   await expect(page.locator("#animationStatusPill")).toHaveText("اكتمل التوليد");
   expect(await page.evaluate(() => window.__testGradioSpace)).toBe("aidealab/AnimeGen-I2V");
+  expect(await page.evaluate(() => window.__testGradioEvents)).toEqual(["data", "status"]);
   expect(await page.evaluate(() => window.__testGradioEndpoint)).toBe("/generate_video");
   expect(await page.evaluate(() => window.__testGradioInputs)).toBe(3);
 
