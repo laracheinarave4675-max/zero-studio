@@ -91,7 +91,7 @@ if (timedOut) throw new Error("AnimeGen exceeded 150 seconds and the smoke reque
 if (!videoInfo) throw new Error("No recognizable video output: "+JSON.stringify(rawOutput).slice(0,2500));
 
 let videoUrl=resolveGradioFileUrl(videoInfo.url);
-if (!videoUrl && /^\\/gradio_api\\/file=/.test(videoInfo.url)) {
+if (!videoUrl && videoInfo.url.startsWith("/gradio_api/file=")) {
   videoUrl="https://aidealab-animegen-i2v.hf.space"+videoInfo.url;
 }
 if (!videoUrl) throw new Error("Could not resolve the returned Gradio video URL: "+videoInfo.url);
