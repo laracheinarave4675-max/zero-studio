@@ -63,6 +63,9 @@ test("character reference saves locally, survives reload and transfers into anim
 
 test("private Z-Anime image generation and local asset save use the expected engine", async ({ page }) => {
   const gradioMock = `
+    export async function handle_file(file) {
+      return { name: file.name, type: file.type, size: file.size };
+    }
     export class Client {
       static async connect(spaceId, options) {
         window.__imageSpace = spaceId;

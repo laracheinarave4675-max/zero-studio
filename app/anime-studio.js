@@ -452,7 +452,7 @@ async function runImageGeneration() {
     showToast("اكتملت الصورة. راجعها ثم احفظها في مكتبة الأصول.");
   } catch (error) {
     const message = String(error?.message || error);
-    const authRequired = /AuthenticationError|unauthorized|unauthorised|\\b401\\b/i.test(message);
+    const authRequired = /AuthenticationError|unauthorized|unauthorised|401/i.test(message);
     const quotaExceeded = /quota exceeded|free ZeroGPU quota|GPU quota/i.test(message);
     setImageStatus(authRequired ? "المصادقة مطلوبة" : "تعذر التوليد", "pending");
     hideImageProgress();
@@ -534,7 +534,7 @@ async function runAnimation(event) {
     showToast("اكتمل المقطع. راجعه قبل اعتماده في الإنتاج.");
   } catch (error) {
     const message = String(error?.message || error);
-    const authRequired = /AuthenticationError|unauthorized|unauthorised|\\b401\\b/i.test(message);
+    const authRequired = /AuthenticationError|unauthorized|unauthorised|401/i.test(message);
     const quotaExceeded = /quota exceeded|free ZeroGPU quota|GPU quota/i.test(message);
     const userMessage = authRequired
       ? "تتطلب مساحة الفيديو الخاصة رمز Hugging Face صالحًا بصلاحية القراءة."
