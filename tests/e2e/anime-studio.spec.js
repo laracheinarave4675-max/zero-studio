@@ -81,6 +81,8 @@ test("I2V UI validates consent, handles Gradio job events and saves a generated 
       submit(endpoint, inputs) {
         window.__testGradioEndpoint = endpoint;
         window.__testGradioInputs = inputs.length;
+        window.__testGradioInputIsPromise = inputs[0] instanceof Promise;
+        window.__testGradioInputName = inputs[0]?.name || "";
         return {
           cancel() {},
           async *[Symbol.asyncIterator]() {
@@ -125,6 +127,8 @@ test("I2V UI validates consent, handles Gradio job events and saves a generated 
   expect(await page.evaluate(() => window.__testGradioEvents)).toEqual(["data", "status"]);
   expect(await page.evaluate(() => window.__testGradioEndpoint)).toBe("/generate_video");
   expect(await page.evaluate(() => window.__testGradioInputs)).toBe(3);
+  expect(await page.evaluate(() => window.__testGradioInputIsPromise)).toBe(false);
+  expect(await page.evaluate(() => window.__testGradioInputName)).toBe("test-scene.png");
 
   await page.locator("#saveClipToLibraryButton").click();
   await page.locator('[data-panel="library"]').click();

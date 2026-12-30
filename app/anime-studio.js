@@ -320,8 +320,9 @@ async function runAnimation(event) {
     client = await Client.connect(ANIME_VIDEO_SPACE.id, { events: ["data", "status"] });
     gradioClient = client;
     showProgress("رفع الصورة المرجعية إلى Hugging Face...", "", 23);
+    const imagePayload = await handle_file(animationFile);
     activeSubmission = client.submit("/generate_video", [
-      handle_file(animationFile),
+      imagePayload,
       validation.prompt,
       $("animationNegativePrompt").value.trim()
     ]);
