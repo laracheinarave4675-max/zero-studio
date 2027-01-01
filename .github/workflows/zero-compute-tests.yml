@@ -65,10 +65,11 @@ jobs:
               assert "def run_job(" in source
               assert "def _run_image(" in source
               assert "def _run_video(" in source
-              assert "datasets==5.2.0" in source
+              assert "%pip uninstall -y datasets pyarrow" in source
+              assert "pyarrow==23.0.1" in source
+              assert "version(\"datasets\")" in source
               assert "huggingface_hub>=2.4.0,<3.0" in source
-              assert "pyarrow>=24.0.0,<27.0.0" in source
-              assert "arrow_version < Version(\"27.0.0\")" in source
+              assert 'arrow_version == Version("23.0.1")' in source
               assert "ZERO STUDIO dependency check: OK" in source
           print("Notebook JSON and embedded runner checks passed.")
           PY
