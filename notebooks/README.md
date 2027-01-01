@@ -8,3 +8,5 @@ These are portable ZIP runners for ZERO STUDIO. Keep each session interactive an
 - Both return a `zero-studio-result-<job-id>.zip` file. Import that ZIP in ZERO STUDIO to verify and save its media output.
 
 Do not add API keys, tokens, or passwords to the notebooks. These notebooks do not create an always-on worker, keep a session alive, or switch to paid compute.
+
+Notebook JSON and runner synchronization are checked by `.github/workflows/zero-compute-tests.yml`.
