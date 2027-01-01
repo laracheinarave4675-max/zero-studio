@@ -19,6 +19,7 @@ def code(value):
     return {"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": lines(value)}
 
 setup = '%pip install -q "diffusers==0.44.0" "transformers==5.27.1" "accelerate>=1.1.0" "safetensors>=0.8.0" "peft>=0.22.0" huggingface_hub imageio imageio-ffmpeg'
+preflight = "import platform\nimport torch\n\nprint(\"ZERO STUDIO — GPU PREFLIGHT\")\nprint(\"Python:\", platform.python_version())\nprint(\"PyTorch:\", torch.__version__)\nprint(\"CUDA available:\", torch.cuda.is_available())\n\nif not torch.cuda.is_available():\n    raise RuntimeError(\n        \"لم يتم تخصيص GPU لهذه الجلسة. افتح Session Options واختر Accelerator = GPU. \"\n        \"لم يتم تنزيل أوزان النماذج أو بدء التوليد.\"\n    )\n\nprint(\"GPU count:\", torch.cuda.device_count())\nfor index in range(torch.cuda.device_count()):\n    properties = torch.cuda.get_device_properties(index)\n    free_bytes, total_bytes = torch.cuda.mem_get_info(index)\n    print(f\"GPU {index}: {properties.name}\")\n    print(f\"  VRAM total: {total_bytes / (1024 ** 3):.2f} GiB\")\n    print(f\"  VRAM free:  {free_bytes / (1024 ** 3):.2f} GiB\")\n    print(f\"  CUDA capability: {properties.major}.{properties.minor}\")\n    try:\n        print(f\"  BF16 supported: {torch.cuda.is_bf16_supported()}\")\n    except Exception:\n        print(\"  BF16 support: unavailable\")\n\nprint(\"\\nتوقف هنا واحتفظ بهذه المعلومات قبل تشغيل خلية التوليد.\")\n"
 kaggle_cells = [
     md("""# ZERO STUDIO — Kaggle GPU Runner
 
@@ -31,6 +32,7 @@ kaggle_cells = [
 4. شغّل الخلايا بالترتيب.
 
 الحصة والجهاز يحددهما Kaggle وقد يتغيران. لا توجد محاولة لتجاوز حدود الجلسة أو إبقائها متصلة بعد انتهاء الحصة."""),
+    code(preflight),
     code(setup),
     code('from pathlib import Path\n\nmatches = sorted(Path("/kaggle/input").rglob("zero-studio-job-*.zip"))\nif not matches:\n    raise FileNotFoundError(\n        "لم أعثر على ملف المهمة. ارفع ZIP كـ Dataset خاصة ثم أضفه من Add Input."\n    )\nif len(matches) > 1:\n    print("ملفات مهام متعددة:", *[str(p) for p in matches], sep="\\n")\n    raise RuntimeError("اترك ملف مهمة واحدًا فقط مضافًا إلى هذا الدفتر.")\nJOB_ZIP_PATH = matches[0]\nprint("المهمة:", JOB_ZIP_PATH.name)'),
     code("%%writefile /kaggle/working/zero_compute.py\n" + RUNNER),
