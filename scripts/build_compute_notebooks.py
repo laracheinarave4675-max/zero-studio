@@ -18,7 +18,8 @@ def md(value):
 def code(value):
     return {"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": lines(value)}
 
-setup = '%pip install -q "diffusers==0.44.0" "transformers==5.27.1" "accelerate>=1.1.0" "safetensors>=0.8.0" "peft>=0.22.0" "huggingface_hub==1.32.0" imageio imageio-ffmpeg'
+setup = '%pip install -q "diffusers==0.44.0" "transformers==5.27.1" "datasets==5.2.0" "huggingface_hub>=2.4.0,<3.0" "accelerate>=1.1.0" "safetensors>=0.8.0" "peft>=0.22.0" imageio imageio-ffmpeg'
+dependency_check = "import datasets\nimport diffusers\nimport huggingface_hub\nimport transformers\nfrom packaging.version import Version\n\nprint(\"ZERO STUDIO — DEPENDENCY CHECK\")\nprint(\"datasets:\", datasets.__version__)\nprint(\"diffusers:\", diffusers.__version__)\nprint(\"huggingface_hub:\", huggingface_hub.__version__)\nprint(\"transformers:\", transformers.__version__)\n\nassert datasets.__version__ == \"5.2.0\", \"Expected datasets 5.2.0\"\nassert diffusers.__version__ == \"0.44.0\", \"Expected diffusers 0.44.0\"\nassert transformers.__version__ == \"5.27.1\", \"Expected transformers 5.27.1\"\nhub_version = Version(huggingface_hub.__version__)\nassert Version(\"2.4.0\") <= hub_version < Version(\"3.0.0\"), (\n    \"huggingface_hub must be >=2.4.0 and <3.0.0\"\n)\n\nfrom huggingface_hub import HfApi, snapshot_download\nfrom diffusers import ZImagePipeline\n\nprint(\"ZImagePipeline import: OK\")\nprint(\"ZERO STUDIO dependency check: OK\")\n"
 preflight = "import platform\nimport torch\n\nprint(\"ZERO STUDIO — GPU PREFLIGHT\")\nprint(\"Python:\", platform.python_version())\nprint(\"PyTorch:\", torch.__version__)\nprint(\"CUDA available:\", torch.cuda.is_available())\n\nif not torch.cuda.is_available():\n    raise RuntimeError(\n        \"لم يتم تخصيص GPU لهذه الجلسة. افتح Session Options واختر Accelerator = GPU. \"\n        \"لم يتم تنزيل أوزان النماذج أو بدء التوليد.\"\n    )\n\nprint(\"GPU count:\", torch.cuda.device_count())\nfor index in range(torch.cuda.device_count()):\n    properties = torch.cuda.get_device_properties(index)\n    free_bytes, total_bytes = torch.cuda.mem_get_info(index)\n    print(f\"GPU {index}: {properties.name}\")\n    print(f\"  VRAM total: {total_bytes / (1024 ** 3):.2f} GiB\")\n    print(f\"  VRAM free:  {free_bytes / (1024 ** 3):.2f} GiB\")\n    print(f\"  CUDA capability: {properties.major}.{properties.minor}\")\n    try:\n        print(f\"  BF16 supported: {torch.cuda.is_bf16_supported()}\")\n    except Exception:\n        print(\"  BF16 support: unavailable\")\n\nprint(\"\\nتوقف هنا واحتفظ بهذه المعلومات قبل تشغيل خلية التوليد.\")\n"
 kaggle_cells = [
     md("""# ZERO STUDIO — Kaggle GPU Runner
@@ -33,9 +34,12 @@ kaggle_cells = [
 5. أضف ملف `zero-studio-job-….zip` كمدخل خاص عبر Input → Upload / Add Input.
 6. شغّل الخلايا المتبقية بالترتيب.
 
+بعد خلية تثبيت الحزم، شغّل خلية فحص المكتبات وتأكد من ظهور `ZERO STUDIO dependency check: OK`.
+
 الحصة ونوع الجهاز يحددهما Kaggle وقد يتغيران. لا يحاول الدفتر تجاوز حدود الجلسة أو إبقاءها متصلة بعد انتهاء الحصة."""),
     code(preflight),
     code(setup),
+    code(dependency_check),
     code('from pathlib import Path\n\nmatches = sorted(Path("/kaggle/input").rglob("zero-studio-job-*.zip"))\nif not matches:\n    raise FileNotFoundError(\n        "لم أعثر على ملف المهمة. أضف ملف ZIP عبر Input → Upload / Add Input."\n    )\nif len(matches) > 1:\n    print("ملفات مهام متعددة:", *[str(p) for p in matches], sep="\\n")\n    raise RuntimeError("اترك ملف مهمة واحدًا فقط مضافًا إلى هذا الدفتر.")\nJOB_ZIP_PATH = matches[0]\nprint("المهمة:", JOB_ZIP_PATH.name)'),
     code("%%writefile /kaggle/working/zero_compute.py\n" + RUNNER),
     code('from pathlib import Path\nfrom zero_compute import run_job\n\nGPU_PREFLIGHT_OK = False  # Change to True only after reviewing the GPU report.\nif GPU_PREFLIGHT_OK is not True:\n    raise RuntimeError("توقف آمن: راجع تقرير GPU أولًا. بعد التأكد من ملاءمة البطاقة، غيّر GPU_PREFLIGHT_OK إلى True ثم أعد تشغيل هذه الخلية.")\n\nOUTPUT_DIR = Path("/kaggle/working/zero-studio-output")\nRESULT_ZIP, RESULT_MANIFEST = run_job(JOB_ZIP_PATH, OUTPUT_DIR)\nprint("اكتملت المهمة:", RESULT_MANIFEST["jobId"])\nprint("النموذج:", RESULT_MANIFEST["model"]["id"])\nprint("الجهاز:", RESULT_MANIFEST["environment"].get("gpuName"))\nprint("زمن التوليد:", RESULT_MANIFEST["metrics"]["elapsedSeconds"], "ثانية")\nprint("ملف النتائج:", RESULT_ZIP)'),
@@ -53,9 +57,12 @@ colab_cells = [
 4. ارفع ملف ZIP المهمة عندما تطلب الخلية ذلك.
 5. شغّل الخلايا بالترتيب حتى تنزيل ZIP النتيجة.
 
+بعد خلية تثبيت الحزم، شغّل خلية فحص المكتبات وتأكد من ظهور `ZERO STUDIO dependency check: OK`.
+
 نوع GPU ومدة الجلسة يحددهما Colab وقد يتغيران. هذا الدفتر لا ينشئ خادمًا دائمًا ولا يحاول إبقاء الجلسة متصلة."""),
     code(preflight),
     code(setup),
+    code(dependency_check),
     code('from google.colab import files\nfrom pathlib import Path\n\nuploaded = files.upload()\njob_files = [name for name in uploaded if name.startswith("zero-studio-job-") and name.endswith(".zip")]\nif len(job_files) != 1:\n    raise RuntimeError("ارفع ملف ZIP واحدًا فقط صادرًا من ZERO STUDIO.")\nJOB_ZIP_PATH = Path("/content") / job_files[0]\nprint("المهمة:", JOB_ZIP_PATH.name)'),
     code("%%writefile /content/zero_compute.py\n" + RUNNER),
     code('from pathlib import Path\nfrom zero_compute import run_job\n\nGPU_PREFLIGHT_OK = False  # Change to True only after reviewing the GPU report.\nif GPU_PREFLIGHT_OK is not True:\n    raise RuntimeError("توقف آمن: راجع تقرير GPU أولًا. بعد التأكد من ملاءمة البطاقة، غيّر GPU_PREFLIGHT_OK إلى True ثم أعد تشغيل هذه الخلية.")\n\nOUTPUT_DIR = Path("/content/zero-studio-output")\nRESULT_ZIP, RESULT_MANIFEST = run_job(JOB_ZIP_PATH, OUTPUT_DIR)\nprint("اكتملت المهمة:", RESULT_MANIFEST["jobId"])\nprint("النموذج:", RESULT_MANIFEST["model"]["id"])\nprint("الجهاز:", RESULT_MANIFEST["environment"].get("gpuName"))\nprint("زمن التوليد:", RESULT_MANIFEST["metrics"]["elapsedSeconds"], "ثانية")\nprint("ملف النتائج:", RESULT_ZIP)'),
