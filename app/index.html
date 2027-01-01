@@ -32,6 +32,7 @@
           <button class="nav-item" data-panel="images" type="button"><span class="nav-icon">▧</span><span>استوديو الصور</span></button>
           <button class="nav-item" data-panel="animation" type="button"><span class="nav-icon">▶</span><span>استوديو التحريك</span><span class="nav-pulse"></span></button>
           <button class="nav-item" data-panel="production" type="button"><span class="nav-icon">▤</span><span>الإنتاج والمشاهد</span><span class="nav-count" id="shotCountNav">0</span></button>
+          <button class="nav-item" data-panel="compute" type="button"><span class="nav-icon">⌘</span><span>مركز الحوسبة</span><span class="nav-pulse"></span></button>
           <button class="nav-item" data-panel="library" type="button"><span class="nav-icon">▦</span><span>مكتبة الأصول</span><span class="nav-count" id="assetCountNav">0</span></button>
         </nav>
         <div class="sidebar-bottom">
@@ -125,6 +126,63 @@
           <div class="page-heading"><div><div class="eyebrow">PROJECT ASSETS</div><h1>مكتبة الأصول</h1><p>مرجع الشخصيات، الصور، والمقاطع التي حفظتها لهذا المشروع.</p></div><span class="step-tag">ASSET LIBRARY</span></div>
           <div class="library-toolbar"><div class="library-filter active">كل الأصول</div><span id="libraryAssetCount">0 عنصر</span></div>
           <div id="assetLibraryGrid" class="asset-grid empty-state"><div class="empty-icon">▦</div><strong>المكتبة فارغة</strong><p>احفظ شخصية أو مقطعًا ليظهر هنا.</p></div>
+        </section>
+
+        <section class="panel-view" id="panel-compute" data-view="compute">
+          <div class="page-heading"><div><div class="eyebrow">ZERO COMPUTE ORCHESTRATOR</div><h1>مركز الحوسبة</h1><p>أنشئ مهمة من الاستوديو، نفّذها تفاعليًا في Kaggle أو Colab، ثم استورد النتيجة إلى مكتبة المشروع.</p></div><span class="step-tag">FREE COMPUTE</span></div>
+          <div class="compute-banner"><div><strong>حوسبة مجانية دون مفاتيح حسابات داخل التطبيق</strong><p>الدفاتر السحابية تنفّذ المهام عند تشغيلك لها. لا توجد جلسة دائمة أو ترقية مدفوعة أو تحويل تلقائي إلى مزود آخر.</p></div><span class="status-pill ready">Kaggle + Colab</span></div>
+          <div class="two-column-layout compute-layout">
+            <article class="panel-card">
+              <div class="card-heading"><div><span class="eyebrow">NEW COMPUTE JOB</span><h2>إعداد مهمة جديدة</h2></div><span class="card-index">01</span></div>
+              <form id="computeJobForm">
+                <div class="field-row">
+                  <div><label class="field-label" for="computeTask">نوع المهمة</label><select class="text-input" id="computeTask"><option value="image">توليد صورة — Z-Anime</option><option value="video">تحريك صورة — AnimeGen I2V</option></select></div>
+                  <div><label class="field-label" for="computeProvider">بيئة التنفيذ</label><select class="text-input" id="computeProvider"><option value="kaggle">Kaggle GPU</option><option value="colab">Google Colab GPU</option></select></div>
+                </div>
+                <div class="notice-line"><span>ⓘ</span><p id="computeModelSummary">Z-Anime · SeeSee21/Z-Anime · نص إلى صورة</p></div>
+                <label class="field-label" for="computePrompt">وصف المهمة</label>
+                <textarea class="text-area" id="computePrompt" rows="5" maxlength="3000" required placeholder="اكتب وصف الصورة أو حركة الشخصية بالتفصيل..."></textarea>
+                <label class="field-label" for="computeNegativePrompt">الوصف السلبي</label>
+                <textarea class="text-area compact-textarea" id="computeNegativePrompt" rows="2" maxlength="1500" placeholder="العناصر أو العيوب التي يجب تجنبها..."></textarea>
+                <div id="computeImageOptions">
+                  <div class="field-row">
+                    <div><label class="field-label" for="computeImageSize">دقة الصورة</label><select class="text-input" id="computeImageSize"><option value="512">512 × 512</option><option value="768">768 × 768</option></select></div>
+                    <div><label class="field-label" for="computeImageSteps">خطوات التوليد</label><select class="text-input" id="computeImageSteps"><option value="20">20 خطوة</option><option value="24">24 خطوة</option><option value="28">28 خطوة</option><option value="32">32 خطوة</option></select></div>
+                  </div>
+                </div>
+                <div id="computeReferenceField" hidden>
+                  <label class="field-label" for="computeReferenceInput">الصورة المرجعية للتحريك</label>
+                  <label class="upload-zone animation-upload" for="computeReferenceInput"><span class="upload-icon">＋</span><strong>اختر صورة الشخصية أو اللقطة</strong><small>PNG أو JPG أو WebP · حتى 12MB</small><input id="computeReferenceInput" type="file" accept="image/png,image/jpeg,image/webp" hidden></label>
+                  <div class="field-hint">سيتم تضمين الصورة في ملف المهمة، ولن تحتاج إلى رفعها مرة أخرى إلى دفتر Colab.</div>
+                </div>
+                <button class="primary-button full-width" id="downloadComputeJobButton" type="submit">⇩ إنشاء حزمة المهمة وتنزيلها</button>
+                <p class="field-hint">الحزمة تحتوي على وصف المهمة والإعدادات والصورة المرجعية عند الحاجة. لا تحتوي على أي رمز وصول أو كلمة مرور.</p>
+              </form>
+            </article>
+            <article class="panel-card">
+              <div class="card-heading"><div><span class="eyebrow">NOTEBOOK & RESULT</span><h2>تشغيل المهمة واستيرادها</h2></div><span class="card-index">02</span></div>
+              <div class="compute-notebook-card">
+                <strong id="computeNotebookTitle">دفتر Kaggle GPU</strong>
+                <p id="computeNotebookHelp">نزّل دفتر Kaggle من مستودع المشروع، ثم ارفعه كـ Notebook جديد. أضف ملف المهمة كـ Dataset خاصة من Add Input.</p>
+                <a class="outline-link" id="computeNotebookLink" href="https://github.com/laracheinarave4675-max/zero-studio/blob/feat/zero-compute-orchestrator/notebooks/zero_studio_kaggle.ipynb" target="_blank" rel="noopener">فتح دفتر Kaggle في GitHub ↗</a>
+                <a class="text-action compute-platform-link" id="computePlatformLink" href="https://www.kaggle.com/code" target="_blank" rel="noopener">فتح Kaggle ↗</a>
+              </div>
+              <div class="compute-import">
+                <label class="field-label" for="computeResultInput">حزمة النتائج ZIP</label>
+                <input class="text-input compute-file-input" id="computeResultInput" type="file" accept=".zip,application/zip">
+                <p class="field-hint">بعد اكتمال الدفتر، نزّل ملف zero-studio-result-….zip ثم اختره هنا. سيتحقق الاستوديو من معرّف المهمة وبصمة ملف الوسائط قبل الاستيراد.</p>
+              </div>
+              <div class="notice-line warning-line"><span>!</span><p>تفعيل GPU في إعدادات Notebook مسؤوليتك. قد تتغير أنواع البطاقات والحصص، وقد يفشل AnimeGen إذا لم تكفِ ذاكرة GPU. فشل المهمة لا يستهلك أي خدمة مدفوعة بديلة.</p></div>
+            </article>
+          </div>
+          <article class="panel-card compute-history-card">
+            <div class="card-heading"><div><span class="eyebrow">LOCAL JOB HISTORY</span><h2>مهام هذا المشروع</h2></div><span class="count-bubble" id="computeJobCount">0</span></div>
+            <div id="computeJobsList" class="empty-state"><div class="empty-icon">⌘</div><strong>لا توجد مهام بعد</strong><p>أنشئ حزمة مهمة لتظهر هنا، ثم حدّث حالتها بعد تشغيلها في الدفتر.</p></div>
+          </article>
+          <div class="compute-guide">
+            <div><strong>طريقة Kaggle</strong><p>ارفع ملف ZIP كمجموعة بيانات خاصة، افتح دفتر Kaggle، أضف المجموعة عبر Add Input، فعّل GPU وInternet، ثم شغّل الخلايا. احفظ إصدار الدفتر مع المخرجات لتنزيل ZIP النتيجة.</p></div>
+            <div><strong>طريقة Colab</strong><p>افتح دفتر Colab، فعّل GPU من Runtime، ثم ارفع ZIP المهمة عندما تطلب الخلية ذلك. بعد انتهاء التوليد سيُنزّل الدفتر حزمة النتائج مباشرة.</p></div>
+          </div>
         </section>
 
         <footer class="app-footer"><span>ZERO STUDIO · GENERATIVE ANIME WORKSPACE</span><span>MODEL OUTPUTS REQUIRE HUMAN REVIEW</span></footer>
