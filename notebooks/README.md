@@ -10,4 +10,6 @@ These are portable ZIP runners for ZERO STUDIO. Keep each session interactive an
 
 Do not add API keys, tokens, or passwords to the notebooks. These notebooks do not create an always-on worker, keep a session alive, or switch to paid compute.
 
-Notebook JSON and runner synchronization are checked by `.github/workflows/zero-compute-tests.yml`.
+After installation, restart the notebook session once before running the dependency check so Python releases any previously imported PyArrow modules.
+
+Notebook JSON, runner synchronization, and dependency resolution are checked by `.github/workflows/zero-compute-tests.yml`.

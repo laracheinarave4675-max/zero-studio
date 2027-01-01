@@ -104,5 +104,6 @@ jobs:
               assert "huggingface_hub>=2.4.0,<3.0" in source
               assert 'arrow_version == Version("23.0.1")' in source
               assert "ZERO STUDIO dependency check: OK" in source
+              assert "Runtime → Restart session" in source
           print("Notebook JSON and embedded runner checks passed.")
           PY

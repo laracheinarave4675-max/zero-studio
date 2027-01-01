@@ -38,7 +38,7 @@ kaggle_cells = [
 
 لا يثبت الدفتر مكتبة datasets لأنها غير مستخدمة في الاستدلال. يثبت PyArrow 23.0.1 لتجنب تعارض cuDF.
 
-بعد خلية تثبيت الحزم، شغّل خلية فحص المكتبات وتأكد من ظهور `ZERO STUDIO dependency check: OK`."""),
+بعد انتهاء التثبيت، اختر Runtime → Restart session مرة واحدة لتفريغ أي مكتبات قديمة من الذاكرة. بعد إعادة التشغيل، شغّل GPU PREFLIGHT ثم خلية فحص المكتبات. لا تعِد تشغيل خلية التثبيت."""),
     code(preflight),
     code(setup),
     code(dependency_check),
@@ -63,7 +63,7 @@ colab_cells = [
 
 لا يثبت الدفتر مكتبة datasets لأنها غير مستخدمة في الاستدلال. يثبت PyArrow 23.0.1 لتلبية شرط cuDF الذي يتطلب إصدارًا أقل من 24.
 
-بعد خلية تثبيت الحزم، شغّل خلية فحص المكتبات وتأكد من ظهور `ZERO STUDIO dependency check: OK`."""),
+بعد انتهاء التثبيت، اختر Runtime → Restart session مرة واحدة لتفريغ أي مكتبات قديمة من الذاكرة. بعد إعادة التشغيل، شغّل GPU PREFLIGHT ثم خلية فحص المكتبات. لا تعِد تشغيل خلية التثبيت."""),
     code(preflight),
     code(setup),
     code(dependency_check),
