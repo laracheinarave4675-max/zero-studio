@@ -38,6 +38,8 @@ jobs:
         run: |
           python -m pip install --dry-run --ignore-installed --report /tmp/zero-studio-deps.json \
             "pyarrow==23.0.1" \
+            "datasets==4.1.1" \
+            "fsspec[http]>=2023.1.0,<=2025.9.0" \
             "diffusers==0.44.0" \
             "transformers==5.27.1" \
             "huggingface_hub>=2.4.0,<3.0" \
@@ -48,10 +50,12 @@ jobs:
             "imageio-ffmpeg"
           python - <<'PY'
           import json
+          from packaging.version import Version
           report = json.load(open("/tmp/zero-studio-deps.json", encoding="utf-8"))
           resolved = {item["metadata"]["name"].lower(): item["metadata"]["version"] for item in report["install"]}
           assert resolved.get("pyarrow") == "23.0.1", resolved.get("pyarrow")
-          assert "datasets" not in resolved, "datasets must not enter the inference environment"
+          assert resolved.get("datasets") == "4.1.1", resolved.get("datasets")
+          assert Version(resolved["fsspec"]) <= Version("2025.9.0"), resolved.get("fsspec")
           assert resolved.get("diffusers") == "0.44.0", resolved.get("diffusers")
           assert resolved.get("transformers") == "5.27.1", resolved.get("transformers")
           print("Core inference dependency resolution passed:", resolved)
@@ -93,16 +97,17 @@ jobs:
               assert "def run_job(" in source
               assert "def _run_image(" in source
               assert "def _run_video(" in source
-              assert "%pip uninstall -y datasets pyarrow" in source
+              assert "datasets==4.1.1" in source
               assert "pyarrow==23.0.1" in source
-              assert "datasets==5.2.0" not in source
-              assert "import datasets" not in source
-              assert "version(\"datasets\")" in source
+              assert "fsspec[http]>=2023.1.0,<=2025.9.0" in source
+              assert "datasets.__version__ == \"4.1.1\"" in source
+              assert "import datasets" in source
               assert "import accelerate" in source
               assert "import peft" in source
               assert "cudf-cu13" in source
               assert "huggingface_hub>=2.4.0,<3.0" in source
               assert 'arrow_version == Version("23.0.1")' in source
+              assert 'fsspec_version <= Version("2025.9.0")' in source
               assert "ZERO STUDIO dependency check: OK" in source
               assert "Runtime → Restart session" in source
           print("Notebook JSON and embedded runner checks passed.")
