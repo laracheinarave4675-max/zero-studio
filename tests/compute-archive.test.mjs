@@ -48,7 +48,7 @@ test("result bundle imports only a result matching a known local job and verifie
   assert.equal(result.manifest.jobId, job.id);
   assert.equal(result.blob.type, "image/png");
   assert.equal(result.blob.size, data.length);
-  await assert.rejects(importComputeResult(new Blob([archive]), []), /لا تطابق/);
+  await assert.rejects(importComputeResult(new Blob([archive]), [{ id: "compute-job-not-this-one" }]), /لا تطابق/);
 });
 
 test("result bundle rejects path traversal and corrupt archives", async () => {
