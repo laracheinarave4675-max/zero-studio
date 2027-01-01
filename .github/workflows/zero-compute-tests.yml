@@ -1,0 +1,62 @@
+name: ZERO COMPUTE validation
+
+on:
+  push:
+    branches:
+      - feat/zero-compute-orchestrator
+    paths:
+      - "app/compute-*.mjs"
+      - "app/anime-studio.js"
+      - "compute/**"
+      - "notebooks/**"
+      - "scripts/build_compute_notebooks.py"
+      - "tests/compute-*.test.mjs"
+      - ".github/workflows/zero-compute-tests.yml"
+  pull_request:
+    paths:
+      - "app/compute-*.mjs"
+      - "app/anime-studio.js"
+      - "compute/**"
+      - "notebooks/**"
+      - "scripts/build_compute_notebooks.py"
+      - "tests/compute-*.test.mjs"
+      - ".github/workflows/zero-compute-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Test archive and orchestrator logic
+        run: node --test tests/compute-archive.test.mjs tests/compute-orchestrator.test.mjs
+      - name: Check Python syntax
+        run: python -m py_compile compute/zero_compute.py scripts/build_compute_notebooks.py
+      - name: Rebuild notebooks and verify generated files
+        run: |
+          python scripts/build_compute_notebooks.py
+          git diff --exit-code -- notebooks/zero_studio_kaggle.ipynb notebooks/zero_studio_colab.ipynb
+      - name: Verify notebook JSON and embedded runner
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          expected = Path("compute/zero_compute.py").read_text(encoding="utf-8")
+          for path in [Path("notebooks/zero_studio_kaggle.ipynb"), Path("notebooks/zero_studio_colab.ipynb")]:
+              book = json.loads(path.read_text(encoding="utf-8"))
+              assert book["nbformat"] == 4
+              source = "\n".join("".join(cell.get("source", [])) for cell in book["cells"])
+              assert "def run_job(" in source
+              assert "def _run_image(" in source
+              assert "def _run_video(" in source
+          print("Notebook JSON and embedded runner checks passed.")
+          PY
