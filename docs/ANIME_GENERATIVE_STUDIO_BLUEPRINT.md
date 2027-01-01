@@ -186,3 +186,24 @@ At the time this blueprint is recorded:
 - No application UI has been migrated, no legacy files have been deleted, and no deployment has been made.
 
 This file is the project source of truth until a newer user-approved decision replaces it.
+
+
+## 8. ZERO COMPUTE execution strategy — 2027-01-01
+
+The selected Z-Anime and AnimeGen models remain the target production models. A limited free compute budget must not trigger automatic model substitution.
+
+The first supported free execution path is a user-operated notebook workflow:
+- Kaggle GPU Notebook, using the user's account quota.
+- Google Colab GPU Notebook, as an additional interactive resource when a GPU is available.
+- Both notebooks consume the same `zero-studio-compute-job` ZIP format and return the same `zero-studio-compute-result` ZIP format.
+- The app-side ZERO COMPUTE Orchestrator stores local job IDs, exports prompts/settings/reference images, validates returned manifests, and imports resulting PNG/MP4 files into the local asset library.
+
+These notebook runtimes are temporary and must not be treated as always-on remote workers. The app does not control, keep alive, or bypass notebook sessions. Kaggle's GPU and TPU quotas are distinct; the current model runner uses GPU, not TPU. Colab free resource limits are variable. No provider secret or account credential is embedded in the app or notebooks, and no paid fallback is allowed.
+
+The initial acceptance order is:
+1. Z-Anime 512×512 image generation on Kaggle; record GPU type, VRAM, runtime and visual quality.
+2. Result ZIP download and import into ZERO STUDIO on Android.
+3. AnimeGen I2V only after the actual GPU type/VRAM is known; an insufficient GPU must produce a clear failure, not an automatic model downgrade.
+4. Repeat the same proof on Colab if a suitable free GPU is allocated.
+
+This is an implemented task-transfer prototype, not yet evidence of successful end-to-end image or video inference. See [ZERO COMPUTE ORCHESTRATOR](ZERO_COMPUTE_ORCHESTRATOR.md).
