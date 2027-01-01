@@ -1,10 +1,12 @@
-const CACHE = "zero-studio-anime-shell-v1";
+const CACHE = "zero-studio-anime-shell-v2";
 const FILES = [
   "./",
   "./index.html",
   "./anime-studio.css",
   "./anime-studio.js",
   "./anime-studio-core.mjs",
+  "./compute-archive.mjs",
+  "./compute-orchestrator.mjs",
   "./manifest.webmanifest"
 ];
 const isAppFile = url => /\.(?:html|css|m?js|webmanifest)$/i.test(url.pathname);
