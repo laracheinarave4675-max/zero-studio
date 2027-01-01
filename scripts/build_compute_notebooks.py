@@ -8,7 +8,7 @@ RUNNER = (ROOT / "compute" / "zero_compute.py").read_text(encoding="utf-8")
 
 def lines(value):
     parts = value.splitlines(keepends=True)
-    if value.endswith(("\\n", "\\r")):
+    if value.endswith(("\n", "\r")):
         parts.append("")
     return parts if parts else [""]
 
