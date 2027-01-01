@@ -50,12 +50,11 @@ jobs:
             "imageio-ffmpeg"
           python - <<'PY'
           import json
-          from packaging.version import Version
           report = json.load(open("/tmp/zero-studio-deps.json", encoding="utf-8"))
           resolved = {item["metadata"]["name"].lower(): item["metadata"]["version"] for item in report["install"]}
           assert resolved.get("pyarrow") == "23.0.1", resolved.get("pyarrow")
           assert resolved.get("datasets") == "4.1.1", resolved.get("datasets")
-          assert Version(resolved["fsspec"]) <= Version("2025.9.0"), resolved.get("fsspec")
+          assert tuple(map(int, resolved["fsspec"].split("."))) <= (2025, 9, 0), resolved.get("fsspec")
           assert resolved.get("diffusers") == "0.44.0", resolved.get("diffusers")
           assert resolved.get("transformers") == "5.27.1", resolved.get("transformers")
           print("Core inference dependency resolution passed:", resolved)
