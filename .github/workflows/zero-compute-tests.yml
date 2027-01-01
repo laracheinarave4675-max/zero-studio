@@ -67,6 +67,8 @@ jobs:
               assert "def _run_video(" in source
               assert "datasets==5.2.0" in source
               assert "huggingface_hub>=2.4.0,<3.0" in source
+              assert "pyarrow>=24.0.0,<27.0.0" in source
+              assert "arrow_version < Version(\"27.0.0\")" in source
               assert "ZERO STUDIO dependency check: OK" in source
           print("Notebook JSON and embedded runner checks passed.")
           PY
