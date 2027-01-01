@@ -36,7 +36,9 @@ kaggle_cells = [
 
 الحصة ونوع الجهاز يحددهما Kaggle وقد يتغيران. لا يحاول الدفتر تجاوز حدود الجلسة أو إبقاءها متصلة بعد انتهاء الحصة.
 
-بعد خلية تثبيت الحزم، شغّل خلية فحص المكتبات وتأكد من ظهور `ZERO STUDIO dependency check: OK`."""),
+بعد خلية تثبيت الحزم، شغّل خلية فحص المكتبات وتأكد من ظهور `ZERO STUDIO dependency check: OK`.
+
+يعالج الدفتر تعارض PyArrow مع حزمة cuDF المدمجة في Colab بتثبيت إصدار أقل من 27."""),
     code(preflight),
     code(setup),
     code(dependency_check),
@@ -59,7 +61,9 @@ colab_cells = [
 
 نوع GPU ومدة الجلسة يحددهما Colab وقد يتغيران. هذا الدفتر لا ينشئ خادمًا دائمًا ولا يحاول إبقاء الجلسة متصلة.
 
-بعد خلية تثبيت الحزم، شغّل خلية فحص المكتبات وتأكد من ظهور `ZERO STUDIO dependency check: OK`."""),
+بعد خلية تثبيت الحزم، شغّل خلية فحص المكتبات وتأكد من ظهور `ZERO STUDIO dependency check: OK`.
+
+يعالج الدفتر تعارض PyArrow مع حزمة cuDF المدمجة في Colab بتثبيت إصدار أقل من 27."""),
     code(preflight),
     code(setup),
     code(dependency_check),
