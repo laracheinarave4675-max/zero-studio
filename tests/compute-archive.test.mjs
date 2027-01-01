@@ -11,8 +11,7 @@ async function sha256(data) {
 test("image job archive contains a validated job manifest", async () => {
   const job = createComputeJob({ task: "image", prompt: "An original anime forest scene", provider: "kaggle" });
   const archive = await buildComputeJobArchive(job);
-  const imported = await importComputeResult(new Blob([archive]), []);
-  assert.fail("A job archive must not be accepted as a result bundle: " + String(imported));
+  await assert.rejects(importComputeResult(new Blob([archive]), []), /result.json/);
 });
 
 test("video job archive includes exactly the supplied reference path", async () => {
