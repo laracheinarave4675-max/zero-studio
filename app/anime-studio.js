@@ -6,6 +6,13 @@ import {
   makeId,
   makeProjectManifest
 } from "./anime-studio-core.mjs";
+import {
+  createComputeJob,
+  buildComputeJobArchive,
+  importComputeResult,
+  upsertComputeJob,
+  computeJobStatusLabel
+} from "./compute-orchestrator.mjs";
 
 const $ = id => document.getElementById(id);
 const DB_NAME = "zero-studio-anime-library";
@@ -18,7 +25,8 @@ let state = {
   projectName: "مشروع جديد",
   characters: [],
   assets: [],
-  shots: []
+  shots: [],
+  computeJobs: []
 };
 let dbPromise;
 let characterFile = null;
@@ -89,7 +97,8 @@ function loadState() {
         projectName: typeof saved.projectName === "string" ? saved.projectName : "مشروع جديد",
         characters: Array.isArray(saved.characters) ? saved.characters : [],
         assets: Array.isArray(saved.assets) ? saved.assets : [],
-        shots: Array.isArray(saved.shots) ? saved.shots : []
+        shots: Array.isArray(saved.shots) ? saved.shots : [],
+        computeJobs: Array.isArray(saved.computeJobs) ? saved.computeJobs : []
       };
     }
   } catch { /* keep a clean project if local metadata is corrupt */ }
@@ -762,6 +771,201 @@ function exportProject() {
   showToast("تم تصدير بيان المشروع. ملفات الفيديو تُحفظ منفصلة بصيغة MP4.");
 }
 
+function updateComputeTaskControls() {
+  const task = $("computeTask").value;
+  const isImage = task === "image";
+  $("computeImageOptions").hidden = !isImage;
+  $("computeReferenceField").hidden = isImage;
+  $("computePrompt").maxLength = isImage ? 3000 : 2000;
+  $("computeNegativePrompt").maxLength = isImage ? 1500 : 1000;
+  $("computePrompt").placeholder = isImage
+    ? "اكتب وصف الشخصية أو الخلفية أو اللقطة..."
+    : "اكتب الحركة المطلوبة مع وصف اتجاه الحركة والكاميرا...";
+  $("computeModelSummary").textContent = isImage
+    ? "Z-Anime · SeeSee21/Z-Anime · توليد صورة أنمي"
+    : "AnimeGen I2V · aidealab/AnimeGen-I2V · تحريك صورة إلى فيديو";
+}
+
+function updateComputeProviderLinks() {
+  const provider = $("computeProvider").value;
+  const isKaggle = provider === "kaggle";
+  $("computeNotebookTitle").textContent = isKaggle ? "دفتر Kaggle GPU" : "دفتر Google Colab GPU";
+  $("computeNotebookHelp").textContent = isKaggle
+    ? "نزّل دفتر Kaggle من مستودع المشروع، ثم ارفعه كـ Notebook جديد. ارفع ملف المهمة كـ Dataset خاصة وأضفه من Add Input."
+    : "نزّل دفتر Colab من مستودع المشروع وافتحه في Colab. فعّل GPU، ثم ارفع ملف المهمة ZIP عندما تطلب الخلية ذلك.";
+  $("computeNotebookLink").href = isKaggle
+    ? "https://github.com/laracheinarave4675-max/zero-studio/blob/feat/zero-compute-orchestrator/notebooks/zero_studio_kaggle.ipynb"
+    : "https://github.com/laracheinarave4675-max/zero-studio/blob/feat/zero-compute-orchestrator/notebooks/zero_studio_colab.ipynb";
+  $("computeNotebookLink").textContent = isKaggle ? "فتح دفتر Kaggle في GitHub ↗" : "فتح دفتر Colab في GitHub ↗";
+  $("computePlatformLink").href = isKaggle ? "https://www.kaggle.com/code" : "https://colab.research.google.com/";
+  $("computePlatformLink").textContent = isKaggle ? "فتح Kaggle ↗" : "فتح Google Colab ↗";
+}
+
+function renderComputeJobs() {
+  const root = $("computeJobsList");
+  const jobs = Array.isArray(state.computeJobs) ? state.computeJobs : [];
+  $("computeJobCount").textContent = jobs.length;
+  if (!jobs.length) {
+    root.className = "empty-state";
+    root.innerHTML = '<div class="empty-icon">⌘</div><strong>لا توجد مهام بعد</strong><p>أنشئ حزمة مهمة لتظهر هنا، ثم حدّث حالتها بعد تشغيلها في الدفتر.</p>';
+    return;
+  }
+  root.className = "compute-job-list";
+  root.replaceChildren();
+  for (const job of jobs) {
+    const row = document.createElement("div");
+    row.className = "compute-job-row";
+    const details = document.createElement("div");
+    details.className = "compute-job-meta";
+    const title = document.createElement("strong");
+    title.textContent = (job.task === "video" ? "AnimeGen I2V" : "Z-Anime") + " · " + String(job.id).slice(-12);
+    const description = document.createElement("small");
+    description.textContent = String(job.prompt || "").slice(0, 150);
+    const meta = document.createElement("small");
+    const provider = job.provider === "colab" ? "Google Colab" : "Kaggle";
+    meta.textContent = provider + " · " + new Date(job.createdAt || Date.now()).toLocaleString() + " · " + computeJobStatusLabel(job.status);
+    details.append(title, description, meta);
+    row.append(details);
+    if (job.status === "prepared") {
+      const mark = document.createElement("button");
+      mark.className = "small-button";
+      mark.type = "button";
+      mark.textContent = "بدأت تشغيلها";
+      mark.addEventListener("click", () => {
+        state.computeJobs = upsertComputeJob(state.computeJobs, job, { status: "running_external" });
+        persistState();
+        renderComputeJobs();
+      });
+      row.append(mark);
+    } else if (job.status === "running_external") {
+      const status = document.createElement("span");
+      status.className = "status-pill pending";
+      status.textContent = "بانتظار استيراد ZIP";
+      row.append(status);
+    } else if (job.status === "imported") {
+      const status = document.createElement("span");
+      status.className = "status-pill ready";
+      status.textContent = "مستورد";
+      row.append(status);
+    }
+    root.append(row);
+  }
+}
+
+function downloadComputeArchive(bytes, fileName) {
+  const blob = new Blob([bytes], { type: "application/zip" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = fileName;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+async function createAndDownloadComputeJob(event) {
+  event.preventDefault();
+  const task = $("computeTask").value;
+  const provider = $("computeProvider").value;
+  const referenceFile = task === "video" ? $("computeReferenceInput").files?.[0] || null : null;
+  const size = Number($("computeImageSize").value);
+  const parameters = task === "image"
+    ? { width: size, height: size, steps: Number($("computeImageSteps").value), seed: 42 }
+    : { seed: 42 };
+  try {
+    const job = createComputeJob({
+      task,
+      prompt: $("computePrompt").value,
+      negativePrompt: $("computeNegativePrompt").value,
+      provider,
+      projectName: state.projectName,
+      referenceFile,
+      parameters
+    });
+    const archive = await buildComputeJobArchive(job, referenceFile);
+    state.computeJobs = upsertComputeJob(state.computeJobs, {
+      id: job.id,
+      task,
+      provider,
+      prompt: job.prompt,
+      model: job.model.id,
+      createdAt: job.createdAt,
+      status: "prepared"
+    });
+    persistState();
+    renderComputeJobs();
+    downloadComputeArchive(archive, "zero-studio-job-" + job.id + ".zip");
+    showToast("تم تجهيز حزمة المهمة. افتح الدفتر المناسب ونفّذها يدويًا.");
+  } catch (error) {
+    showToast(String(error?.message || error), 5200);
+  }
+}
+
+async function importComputeResultFile(event) {
+  const file = event.target.files?.[0] || null;
+  event.target.value = "";
+  if (!file) return;
+  if (file.size <= 0 || file.size > 220 * 1024 * 1024) {
+    return showToast("حجم حزمة النتائج يجب ألا يتجاوز 220MB.", 5200);
+  }
+  try {
+    const result = await importComputeResult(file, state.computeJobs);
+    const manifest = result.manifest;
+    const job = state.computeJobs.find(item => item.id === manifest.jobId);
+    if (!job) throw new Error("لم نعثر على المهمة الأصلية في سجل هذا المشروع.");
+    if (job.status === "imported") throw new Error("تم استيراد نتيجة هذه المهمة من قبل.");
+    if (job.task !== manifest.task) throw new Error("نوع النتيجة لا يطابق نوع المهمة الأصلية.");
+    const isVideo = manifest.task === "video";
+    const id = makeId(isVideo ? "compute-video" : "compute-image");
+    const fileId = makeId("compute-file");
+    const createdAt = manifest.completedAt || new Date().toISOString();
+    await saveBlob({
+      id: fileId,
+      blob: result.blob,
+      name: result.fileName,
+      type: result.blob.type,
+      createdAt
+    });
+    const asset = {
+      id,
+      fileId,
+      type: isVideo ? "video" : "image",
+      name: isVideo ? "مقطع AnimeGen مستورد" : "صورة Z-Anime مستوردة",
+      source: "ZERO COMPUTE · " + (job.provider === "colab" ? "Google Colab" : "Kaggle"),
+      model: manifest.model?.id || job.model,
+      prompt: manifest.prompt || job.prompt,
+      createdAt,
+      persistence: "local-indexeddb",
+      computeJobId: job.id,
+      computeMetrics: manifest.metrics || {},
+      computeEnvironment: manifest.environment || {}
+    };
+    state.assets.unshift(asset);
+    if (isVideo) {
+      state.shots.push({
+        id: makeId("shot"),
+        assetId: id,
+        name: asset.name,
+        prompt: asset.prompt,
+        createdAt
+      });
+    }
+    state.computeJobs = upsertComputeJob(state.computeJobs, job, {
+      status: "imported",
+      importedAt: createdAt,
+      outputAssetId: id
+    });
+    persistState();
+    await renderAssets();
+    renderShots();
+    renderComputeJobs();
+    showToast("تم التحقق من النتيجة واستيراد الملف إلى مكتبة الأصول.");
+  } catch (error) {
+    showToast(String(error?.message || error), 6000);
+  }
+}
+
 function bindEvents() {
   document.querySelectorAll("[data-panel]").forEach(button => button.addEventListener("click", () => setPanel(button.dataset.panel)));
   document.querySelectorAll("[data-go]").forEach(button => button.addEventListener("click", () => setPanel(button.dataset.go)));
@@ -816,6 +1020,10 @@ function bindEvents() {
   });
   $("downloadVideoButton").addEventListener("click", downloadCurrentVideo);
   $("saveClipToLibraryButton").addEventListener("click", saveCurrentClip);
+  $("computeTask").addEventListener("change", updateComputeTaskControls);
+  $("computeProvider").addEventListener("change", updateComputeProviderLinks);
+  $("computeJobForm").addEventListener("submit", createAndDownloadComputeJob);
+  $("computeResultInput").addEventListener("change", importComputeResultFile);
   $("exportProjectButton").addEventListener("click", exportProject);
   window.addEventListener("hashchange", () => setPanel(location.hash.slice(1) || "overview"));
 }
@@ -839,6 +1047,9 @@ async function init() {
   bindEvents();
   updateCounters();
   await Promise.all([renderCharacters(), renderAssets()]);
+  updateComputeTaskControls();
+  updateComputeProviderLinks();
+  renderComputeJobs();
   checkServerConnection();
   updateImageButton();
   updateAnimationButton();
