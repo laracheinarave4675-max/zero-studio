@@ -1,4 +1,5 @@
 name: ZERO COMPUTE validation
+# Keep this workflow scoped to the compute pipeline and generated notebooks.
 
 on:
   push:
