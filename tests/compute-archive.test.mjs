@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createZip } from "../app/zip.mjs";
 import { createComputeJob, buildComputeJobArchive, importComputeResult } from "../app/compute-orchestrator.mjs";
+import { readStoredZip } from "../app/compute-archive.mjs";
 
 async function sha256(data) {
   const digest = await globalThis.crypto.subtle.digest("SHA-256", data);
@@ -11,6 +12,10 @@ async function sha256(data) {
 test("image job archive contains a validated job manifest", async () => {
   const job = createComputeJob({ task: "image", prompt: "An original anime forest scene", provider: "kaggle" });
   const archive = await buildComputeJobArchive(job);
+  const entries = await readStoredZip(new Blob([archive]));
+  const manifest = JSON.parse(new TextDecoder().decode(entries.get("job.json")));
+  assert.equal(manifest.id, job.id);
+  assert.equal(manifest.model.id, "SeeSee21/Z-Anime");
   await assert.rejects(importComputeResult(new Blob([archive]), []), /result.json/);
 });
 
@@ -18,6 +23,10 @@ test("video job archive includes exactly the supplied reference path", async () 
   const file = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
   const job = createComputeJob({ task: "video", prompt: "A character waves", referenceFile: file });
   const archive = await buildComputeJobArchive(job, file);
+  const entries = await readStoredZip(new Blob([archive]));
+  assert.equal(entries.get("inputs/reference.png").length, 3);
+  const manifest = JSON.parse(new TextDecoder().decode(entries.get("job.json")));
+  assert.equal(manifest.input.referencePath, "inputs/reference.png");
   assert.ok(archive.length > 100);
   assert.equal(job.input.referencePath, "inputs/reference.png");
 });
