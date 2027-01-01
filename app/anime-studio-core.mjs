@@ -107,7 +107,8 @@ export function makeProjectManifest(state, exportedAt = new Date().toISOString()
       name: String(safe.projectName || "مشروع جديد").slice(0, 80),
       characters: Array.isArray(safe.characters) ? safe.characters : [],
       assets: Array.isArray(safe.assets) ? safe.assets : [],
-      shots: Array.isArray(safe.shots) ? safe.shots : []
+      shots: Array.isArray(safe.shots) ? safe.shots : [],
+      computeJobs: Array.isArray(safe.computeJobs) ? safe.computeJobs : []
     },
     models: {
       image: ANIME_IMAGE_MODEL,
