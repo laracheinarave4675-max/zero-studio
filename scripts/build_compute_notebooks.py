@@ -54,6 +54,7 @@ colab_cells = [
 5. شغّل الخلايا بالترتيب حتى تنزيل ZIP النتيجة.
 
 نوع GPU ومدة الجلسة يحددهما Colab وقد يتغيران. هذا الدفتر لا ينشئ خادمًا دائمًا ولا يحاول إبقاء الجلسة متصلة."""),
+    code(preflight),
     code(setup),
     code('from google.colab import files\nfrom pathlib import Path\n\nuploaded = files.upload()\njob_files = [name for name in uploaded if name.startswith("zero-studio-job-") and name.endswith(".zip")]\nif len(job_files) != 1:\n    raise RuntimeError("ارفع ملف ZIP واحدًا فقط صادرًا من ZERO STUDIO.")\nJOB_ZIP_PATH = Path("/content") / job_files[0]\nprint("المهمة:", JOB_ZIP_PATH.name)'),
     code("%%writefile /content/zero_compute.py\n" + RUNNER),
