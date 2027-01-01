@@ -23,18 +23,20 @@ preflight = "import platform\nimport torch\n\nprint(\"ZERO STUDIO — GPU PREFLI
 kaggle_cells = [
     md("""# ZERO STUDIO — Kaggle GPU Runner
 
-هذا الدفتر ينفّذ مهمة واحدة صادرة من ZERO STUDIO باستخدام GPU المجاني في Kaggle.
+هذا الدفتر ينفّذ مهمة واحدة صادرة من ZERO STUDIO باستخدام GPU في Kaggle.
 
-**قبل التشغيل:**
-1. افتح Notebook Settings واختر Accelerator = GPU.
-2. فعّل Internet لتنزيل أوزان النماذج العامة من Hugging Face.
-3. ارفع ملف `zero-studio-job-….zip` الذي نزّلته من ZERO STUDIO كـ Kaggle Dataset خاصة، ثم أضفه إلى هذا الدفتر من Add Input.
-4. شغّل الخلايا بالترتيب.
+**طريقة الاختبار:**
+1. اختر GPU من Notebook Settings → Accelerator.
+2. فعّل Internet من إعدادات الجلسة لتنزيل أوزان النماذج العامة.
+3. شغّل خلية GPU PREFLIGHT أولًا. ستعرض اسم بطاقة GPU وذاكرتها الحرة والإجمالية.
+4. لا تشغّل خلية التوليد قبل مراجعة نتيجة التشخيص والتأكد من توفر الذاكرة.
+5. أضف ملف `zero-studio-job-….zip` كمدخل خاص عبر Input → Upload / Add Input.
+6. شغّل الخلايا المتبقية بالترتيب.
 
-الحصة والجهاز يحددهما Kaggle وقد يتغيران. لا توجد محاولة لتجاوز حدود الجلسة أو إبقائها متصلة بعد انتهاء الحصة."""),
+الحصة ونوع الجهاز يحددهما Kaggle وقد يتغيران. لا يحاول الدفتر تجاوز حدود الجلسة أو إبقاءها متصلة بعد انتهاء الحصة."""),
     code(preflight),
     code(setup),
-    code('from pathlib import Path\n\nmatches = sorted(Path("/kaggle/input").rglob("zero-studio-job-*.zip"))\nif not matches:\n    raise FileNotFoundError(\n        "لم أعثر على ملف المهمة. ارفع ZIP كـ Dataset خاصة ثم أضفه من Add Input."\n    )\nif len(matches) > 1:\n    print("ملفات مهام متعددة:", *[str(p) for p in matches], sep="\\n")\n    raise RuntimeError("اترك ملف مهمة واحدًا فقط مضافًا إلى هذا الدفتر.")\nJOB_ZIP_PATH = matches[0]\nprint("المهمة:", JOB_ZIP_PATH.name)'),
+    code('from pathlib import Path\n\nmatches = sorted(Path("/kaggle/input").rglob("zero-studio-job-*.zip"))\nif not matches:\n    raise FileNotFoundError(\n        "لم أعثر على ملف المهمة. أضف ملف ZIP عبر Input → Upload / Add Input."\n    )\nif len(matches) > 1:\n    print("ملفات مهام متعددة:", *[str(p) for p in matches], sep="\\n")\n    raise RuntimeError("اترك ملف مهمة واحدًا فقط مضافًا إلى هذا الدفتر.")\nJOB_ZIP_PATH = matches[0]\nprint("المهمة:", JOB_ZIP_PATH.name)'),
     code("%%writefile /kaggle/working/zero_compute.py\n" + RUNNER),
     code('from pathlib import Path\nfrom zero_compute import run_job\n\nOUTPUT_DIR = Path("/kaggle/working/zero-studio-output")\nRESULT_ZIP, RESULT_MANIFEST = run_job(JOB_ZIP_PATH, OUTPUT_DIR)\nprint("اكتملت المهمة:", RESULT_MANIFEST["jobId"])\nprint("النموذج:", RESULT_MANIFEST["model"]["id"])\nprint("الجهاز:", RESULT_MANIFEST["environment"].get("gpuName"))\nprint("زمن التوليد:", RESULT_MANIFEST["metrics"]["elapsedSeconds"], "ثانية")\nprint("ملف النتائج:", RESULT_ZIP)'),
     code('from IPython.display import FileLink, display\ndisplay(FileLink(str(RESULT_ZIP)))')
@@ -42,9 +44,16 @@ kaggle_cells = [
 colab_cells = [
     md("""# ZERO STUDIO — Google Colab GPU Runner
 
-هذا الدفتر ينفّذ مهمة واحدة صادرة من ZERO STUDIO. شغّله تفاعليًا داخل Colab؛ لا يستخدم جلسة Colab كخادم دائم.
+هذا الدفتر ينفّذ مهمة واحدة صادرة من ZERO STUDIO داخل جلسة Colab تفاعلية.
 
-**قبل التشغيل:** من Runtime → Change runtime type اختر GPU. نوع GPU ومدة الجلسة يحددهما Colab وقد يتغيران. ارفع ZIP المهمة في الخلية التالية، ثم شغّل الخلايا بالترتيب."""),
+**طريقة الاختبار:**
+1. اختر GPU من Runtime → Change runtime type.
+2. شغّل خلية GPU PREFLIGHT أولًا لمعاينة نوع البطاقة والذاكرة.
+3. تأكد من توفر GPU قبل تثبيت الحزم أو تنزيل الأوزان.
+4. ارفع ملف ZIP المهمة عندما تطلب الخلية ذلك.
+5. شغّل الخلايا بالترتيب حتى تنزيل ZIP النتيجة.
+
+نوع GPU ومدة الجلسة يحددهما Colab وقد يتغيران. هذا الدفتر لا ينشئ خادمًا دائمًا ولا يحاول إبقاء الجلسة متصلة."""),
     code(setup),
     code('from google.colab import files\nfrom pathlib import Path\n\nuploaded = files.upload()\njob_files = [name for name in uploaded if name.startswith("zero-studio-job-") and name.endswith(".zip")]\nif len(job_files) != 1:\n    raise RuntimeError("ارفع ملف ZIP واحدًا فقط صادرًا من ZERO STUDIO.")\nJOB_ZIP_PATH = Path("/content") / job_files[0]\nprint("المهمة:", JOB_ZIP_PATH.name)'),
     code("%%writefile /content/zero_compute.py\n" + RUNNER),
