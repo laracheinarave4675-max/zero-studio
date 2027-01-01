@@ -18,25 +18,55 @@ def code(value):
 
 setup = '%pip install -q "diffusers==0.44.0" "transformers==5.27.1" "accelerate>=1.1.0" "safetensors>=0.8.0" "peft>=0.22.0" huggingface_hub imageio imageio-ffmpeg'
 kaggle_cells = [
-    md("# ZERO STUDIO — Kaggle GPU Runner\n\nفعّل GPU وInternet من إعدادات الدفتر. ارفع ملف ZERO STUDIO ZIP كـ Dataset خاصة وأضفه عبر Add Input. الحصة ونوع الجهاز يحددهما Kaggle وقد يتغيران."),
+    md("""# ZERO STUDIO — Kaggle GPU Runner
+
+هذا الدفتر ينفّذ مهمة واحدة صادرة من ZERO STUDIO باستخدام GPU المجاني في Kaggle.
+
+**قبل التشغيل:**
+1. افتح Notebook Settings واختر Accelerator = GPU.
+2. فعّل Internet لتنزيل أوزان النماذج العامة من Hugging Face.
+3. ارفع ملف `zero-studio-job-….zip` الذي نزّلته من ZERO STUDIO كـ Kaggle Dataset خاصة، ثم أضفه إلى هذا الدفتر من Add Input.
+4. شغّل الخلايا بالترتيب.
+
+الحصة والجهاز يحددهما Kaggle وقد يتغيران. لا توجد محاولة لتجاوز حدود الجلسة أو إبقائها متصلة بعد انتهاء الحصة."""),
     code(setup),
-    code('from pathlib import Path\nmatches = sorted(Path("/kaggle/input").rglob("zero-studio-job-*.zip"))\nif len(matches) != 1:\n    raise RuntimeError("أضف ملف مهمة ZIP واحدًا فقط من Add Input.")\nJOB_ZIP_PATH = matches[0]\nprint(JOB_ZIP_PATH)'),
-    code("%%writefile /kaggle/working/zero_compute.py\\n" + RUNNER),
-    code('from pathlib import Path\nfrom zero_compute import run_job\nRESULT_ZIP, RESULT_MANIFEST = run_job(JOB_ZIP_PATH, Path("/kaggle/working/zero-studio-output"))\nprint(RESULT_ZIP)'),
+    code('from pathlib import Path\n\nmatches = sorted(Path("/kaggle/input").rglob("zero-studio-job-*.zip"))\nif not matches:\n    raise FileNotFoundError(\n        "لم أعثر على ملف المهمة. ارفع ZIP كـ Dataset خاصة ثم أضفه من Add Input."\n    )\nif len(matches) > 1:\n    print("ملفات مهام متعددة:", *[str(p) for p in matches], sep="\\n")\n    raise RuntimeError("اترك ملف مهمة واحدًا فقط مضافًا إلى هذا الدفتر.")\nJOB_ZIP_PATH = matches[0]\nprint("المهمة:", JOB_ZIP_PATH.name)'),
+    code("%%writefile /kaggle/working/zero_compute.py\n" + RUNNER),
+    code('from pathlib import Path\nfrom zero_compute import run_job\n\nOUTPUT_DIR = Path("/kaggle/working/zero-studio-output")\nRESULT_ZIP, RESULT_MANIFEST = run_job(JOB_ZIP_PATH, OUTPUT_DIR)\nprint("اكتملت المهمة:", RESULT_MANIFEST["jobId"])\nprint("النموذج:", RESULT_MANIFEST["model"]["id"])\nprint("الجهاز:", RESULT_MANIFEST["environment"].get("gpuName"))\nprint("زمن التوليد:", RESULT_MANIFEST["metrics"]["elapsedSeconds"], "ثانية")\nprint("ملف النتائج:", RESULT_ZIP)'),
     code('from IPython.display import FileLink, display\ndisplay(FileLink(str(RESULT_ZIP)))')
 ]
 colab_cells = [
-    md("# ZERO STUDIO — Google Colab GPU Runner\n\nاختر GPU من Runtime → Change runtime type، ثم ارفع ZIP المهمة وشغّل الخلايا بالترتيب. Colab جلسة تفاعلية مؤقتة وليست خادمًا دائمًا."),
+    md("""# ZERO STUDIO — Google Colab GPU Runner
+
+هذا الدفتر ينفّذ مهمة واحدة صادرة من ZERO STUDIO. شغّله تفاعليًا داخل Colab؛ لا يستخدم جلسة Colab كخادم دائم.
+
+**قبل التشغيل:** من Runtime → Change runtime type اختر GPU. نوع GPU ومدة الجلسة يحددهما Colab وقد يتغيران. ارفع ZIP المهمة في الخلية التالية، ثم شغّل الخلايا بالترتيب."""),
     code(setup),
-    code('from google.colab import files\nfrom pathlib import Path\nuploaded = files.upload()\njobs = [name for name in uploaded if name.startswith("zero-studio-job-") and name.endswith(".zip")]\nif len(jobs) != 1:\n    raise RuntimeError("ارفع ملف مهمة ZIP واحدًا فقط.")\nJOB_ZIP_PATH = Path("/content") / jobs[0]'),
-    code("%%writefile /content/zero_compute.py\\n" + RUNNER),
-    code('from pathlib import Path\nfrom zero_compute import run_job\nRESULT_ZIP, RESULT_MANIFEST = run_job(JOB_ZIP_PATH, Path("/content/zero-studio-output"))\nprint(RESULT_ZIP)'),
+    code('from google.colab import files\nfrom pathlib import Path\n\nuploaded = files.upload()\njob_files = [name for name in uploaded if name.startswith("zero-studio-job-") and name.endswith(".zip")]\nif len(job_files) != 1:\n    raise RuntimeError("ارفع ملف ZIP واحدًا فقط صادرًا من ZERO STUDIO.")\nJOB_ZIP_PATH = Path("/content") / job_files[0]\nprint("المهمة:", JOB_ZIP_PATH.name)'),
+    code("%%writefile /content/zero_compute.py\n" + RUNNER),
+    code('from pathlib import Path\nfrom zero_compute import run_job\n\nOUTPUT_DIR = Path("/content/zero-studio-output")\nRESULT_ZIP, RESULT_MANIFEST = run_job(JOB_ZIP_PATH, OUTPUT_DIR)\nprint("اكتملت المهمة:", RESULT_MANIFEST["jobId"])\nprint("النموذج:", RESULT_MANIFEST["model"]["id"])\nprint("الجهاز:", RESULT_MANIFEST["environment"].get("gpuName"))\nprint("زمن التوليد:", RESULT_MANIFEST["metrics"]["elapsedSeconds"], "ثانية")\nprint("ملف النتائج:", RESULT_ZIP)'),
     code('from google.colab import files\nfiles.download(str(RESULT_ZIP))')
 ]
+
 def make(cells, metadata):
-    return {"cells": cells, "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"}, "language_info": {"name": "python", "version": "3"}, **metadata}, "nbformat": 4, "nbformat_minor": 5}
+    return {
+        "cells": cells,
+        "metadata": {
+            "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
+            "language_info": {"name": "python", "version": "3"},
+            **metadata
+        },
+        "nbformat": 4,
+        "nbformat_minor": 5
+    }
 
 (ROOT / "notebooks").mkdir(exist_ok=True)
-(ROOT / "notebooks" / "zero_studio_kaggle.ipynb").write_text(json.dumps(make(kaggle_cells, {"kaggle": {"accelerator": "gpu", "isGpuEnabled": True, "isTpuEnabled": False, "isInternetEnabled": True}}), ensure_ascii=False, indent=2), encoding="utf-8")
-(ROOT / "notebooks" / "zero_studio_colab.ipynb").write_text(json.dumps(make(colab_cells, {"colab": {"name": "ZERO_STUDIO_Colab.ipynb", "provenance": []}, "accelerator": "GPU"}), ensure_ascii=False, indent=2), encoding="utf-8")
+(ROOT / "notebooks" / "zero_studio_kaggle.ipynb").write_text(
+    json.dumps(make(kaggle_cells, {"kaggle": {"accelerator": "gpu", "isGpuEnabled": True, "isTpuEnabled": False, "isInternetEnabled": True}}), ensure_ascii=False, indent=2),
+    encoding="utf-8"
+)
+(ROOT / "notebooks" / "zero_studio_colab.ipynb").write_text(
+    json.dumps(make(colab_cells, {"colab": {"name": "ZERO_STUDIO_Colab.ipynb", "provenance": []}, "accelerator": "GPU"}), ensure_ascii=False, indent=2),
+    encoding="utf-8"
+)
 print("Rebuilt both notebooks.")
