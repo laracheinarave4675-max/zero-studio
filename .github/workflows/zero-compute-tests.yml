@@ -41,6 +41,12 @@ jobs:
         run: node --test tests/compute-archive.test.mjs tests/compute-orchestrator.test.mjs
       - name: Check Python syntax
         run: python -m py_compile compute/zero_compute.py scripts/build_compute_notebooks.py
+      - name: Check JavaScript syntax
+        run: |
+          node --input-type=module --check < app/anime-studio.js
+          node --check app/compute-archive.mjs
+          node --check app/compute-orchestrator.mjs
+          node --check app/anime-studio-core.mjs
       - name: Rebuild notebooks and verify generated files
         run: |
           python scripts/build_compute_notebooks.py
