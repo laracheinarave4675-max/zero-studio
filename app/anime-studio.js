@@ -36,6 +36,7 @@ let activeImageSubmission = null;
 let activeComputeSubmission = null;
 let computeResultObjectUrl = null;
 let computeGatewayEngines = { image: false, video: false };
+let computeQuotaInfo = null;
 let toastTimer;
 
 function openDatabase() {
@@ -1101,12 +1102,40 @@ function bindEvents() {
   window.addEventListener("hashchange", () => setPanel(location.hash.slice(1) || "overview"));
 }
 
+function renderComputeQuota(payload) {
+  computeQuotaInfo = payload?.ok ? payload : null;
+  const target = $("computeQuotaStatus");
+  if (!target) return;
+  if (!payload?.ok) {
+    target.textContent = payload?.message || "تعذر قراءة الحصة الفعلية من Hugging Face.";
+    target.className = "field-hint warning-text";
+    return;
+  }
+  const minutes = Math.floor(payload.remainingSeconds / 60);
+  const seconds = Math.floor(payload.remainingSeconds % 60);
+  const totalMinutes = Math.floor(payload.baseSeconds / 60);
+  let message = `رصيد ZeroGPU: ${minutes} دقيقة و${seconds} ثانية متبقية من أصل ${totalMinutes} دقيقة.`;
+  if (payload.resetsAt) {
+    const date = new Date(payload.resetsAt);
+    if (!Number.isNaN(date.getTime())) message += " | موعد التجديد: " + date.toLocaleString();
+  } else {
+    message += " | لم يحدد المزود موعد التجديد بعد.";
+  }
+  target.textContent = message;
+  target.className = payload.remainingSeconds > 0 ? "field-hint" : "field-hint warning-text";
+}
+
 async function checkServerConnection() {
   const statusText = $("serverAuthStatusText");
+  const quotaTarget = $("computeQuotaStatus");
   try {
-    const response = await fetch(`${GENERATION_API}?task=health`, { cache: "no-store" });
-    const result = await response.json();
+    const [healthResponse, quotaResponse] = await Promise.all([
+      fetch(`${GENERATION_API}?task=health`, { cache: "no-store" }),
+      fetch(`${GENERATION_API}?task=quota`, { cache: "no-store" })
+    ]);
+    const [result, quota] = await Promise.all([healthResponse.json(), quotaResponse.json()]);
     updateComputeGatewayHealth(result);
+    renderComputeQuota(quota);
     if (statusText) {
       statusText.textContent = result.privateSpacesAccessible
         ? "تم التحقق من محركي ZERO STUDIO الخاصين. المصادقة محفوظة على الخادم ولا تحتاج إلى إدخال أي رمز."
@@ -1116,6 +1145,7 @@ async function checkServerConnection() {
     }
   } catch {
     updateComputeGatewayHealth({ configured: false, message: "تعذر الوصول إلى بوابة GPU. لم يبدأ أي توليد." });
+    if (quotaTarget) quotaTarget.textContent = "تعذر قراءة رصيد ZeroGPU حالياً.";
     if (statusText) statusText.textContent = "تعذر فحص خادم ZERO STUDIO. لم يبدأ أي توليد.";
   }
 }
