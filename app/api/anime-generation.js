@@ -219,6 +219,48 @@ async function streamPrivateFile(res, fileInfo, token, task) {
 module.exports = async function handler(req, res) {
   const task = String(req.query?.task || "").trim();
 
+  if (req.method === "GET" && task === "diagnostic") {
+    const token = String(process.env.HF_TOKEN || "").trim();
+    if (!token) {
+      return json(res, 503, {
+        ok: false,
+        diagnostic: "gradio-auth",
+        authenticated: false,
+        error: "server_secret_missing",
+        message: "لا يوجد سر HF_TOKEN في نطاق Preview الحالي."
+      });
+    }
+    try {
+      const access = await inspectImageGradioAccess(token);
+      return json(res, access.imageEndpointAvailable ? 200 : 502, {
+        ok: access.imageEndpointAvailable,
+        diagnostic: "gradio-auth",
+        ...access,
+        inferenceStarted: false,
+        paidFallback: false,
+        message: access.imageEndpointAvailable
+          ? "نجح الرمز في الاتصال بواجهة Gradio الخاصة، وظهر endpoint الخاص بتوليد الصور. لم يبدأ أي توليد."
+          : "قبل Gradio الرمز، لكن endpoint الخاص بتوليد الصور غير ظاهر في واجهة Space."
+      });
+    } catch (error) {
+      const detail = String(error?.message || error || "").toLowerCase();
+      const rejected = /401|403|unauthori[sz]ed|forbidden|invalid token|authentication/.test(detail);
+      return json(res, rejected ? 401 : 502, {
+        ok: false,
+        diagnostic: "gradio-auth",
+        authenticated: !rejected ? null : false,
+        spaceConnected: false,
+        error: rejected ? "hf_token_rejected_by_gradio" : "gradio_connection_failed",
+        errorType: String(error?.name || "Error").slice(0, 60),
+        inferenceStarted: false,
+        paidFallback: false,
+        message: rejected
+          ? "رفضت واجهة Gradio رمز الوصول. صلاحية قراءة بيانات Space لا تكفي لهذا الاتصال."
+          : "تعذر إكمال فحص Gradio. لم يبدأ توليد ولم تُستهلك حصة GPU."
+      });
+    }
+  }
+
   if (req.method === "GET") {
     const token = String(process.env.HF_TOKEN || "").trim();
     if (!token) {
