@@ -1,4 +1,4 @@
-const CACHE = "zero-studio-anime-shell-v2";
+const CACHE = "zero-studio-anime-shell-v3";
 const FILES = [
   "./",
   "./index.html",
@@ -29,7 +29,7 @@ self.addEventListener("fetch", event => {
   if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
   if (event.request.mode === "navigate" || isAppFile(url)) {
     event.respondWith(
-      fetch(event.request).then(response => {
+      fetch(event.request, { cache: "no-store" }).then(response => {
         if (response.ok) caches.open(CACHE).then(cache => cache.put(event.request, response.clone()));
         return response;
       }).catch(async () => {
