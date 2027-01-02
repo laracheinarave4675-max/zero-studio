@@ -180,5 +180,8 @@ jobs:
               assert 'Version(fsspec.__version__) <= Version("2025.9.0")' in source
               assert "ZERO STUDIO isolated dependency check: OK" in source
               assert "Host PyTorch/CUDA preserved: OK" in source
+              assert "GPU_PREFLIGHT_OK" not in source
+              assert "if not torch.cuda.is_available()" in source
+              assert "free_gib < 8" in source
           print("Notebook JSON and embedded runner checks passed.")
           PY
