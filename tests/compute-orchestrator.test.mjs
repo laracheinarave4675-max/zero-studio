@@ -16,7 +16,9 @@ test("creates an image job with the selected Z-Anime model and explicit paramete
   });
   assert.equal(job.task, "image");
   assert.equal(job.model.id, "SeeSee21/Z-Anime");
-  assert.equal(job.parameters.width, 512);
+  assert.equal(job.parameters.width, 832);
+  assert.equal(job.parameters.height, 1216);
+  assert.equal(job.parameters.steps, 32);
   assert.equal(job.requestedProvider, "colab");
 });
 
@@ -32,6 +34,8 @@ test("rejects unknown tasks, provider names, and unsupported parameters", () => 
   assert.throws(() => createComputeJob({ task: "text", prompt: "test" }), /مهمة صور أو فيديو/);
   assert.throws(() => createComputeJob({ task: "image", prompt: "test", provider: "other" }), /مزود الحوسبة/);
   assert.throws(() => createComputeJob({ task: "image", prompt: "test", parameters: { width: 1024 } }), /إعدادات Z-Anime/);
+  assert.throws(() => createComputeJob({ task: "image", prompt: "test", parameters: { width: 512, height: 1024 } }), /إعدادات Z-Anime/);
+  assert.throws(() => createComputeJob({ task: "image", prompt: "test", parameters: { steps: 20 } }), /إعدادات Z-Anime/);
   assert.throws(() => createComputeJob({ task: "image", prompt: "x".repeat(3001) }), /وصفًا صالحًا/);
 });
 
@@ -47,6 +51,25 @@ test("job history updates status without duplicating a job", () => {
 test("managed ZERO STUDIO gateway is the default compute provider", () => {
   const job = createComputeJob({ task: "image", prompt: "A managed gateway test" });
   assert.equal(job.requestedProvider, "zero-studio-gateway");
+});
+
+test("Z-Anime accepts the model-author portrait and square presets", () => {
+  const portrait = createComputeJob({
+    task: "image", prompt: "A calm anime character",
+    parameters: { width: 832, height: 1216, steps: 40 }
+  });
+  assert.equal(portrait.parameters.width, 832);
+  assert.equal(portrait.parameters.height, 1216);
+  assert.equal(portrait.parameters.steps, 40);
+  const square = createComputeJob({
+    task: "image", prompt: "Anime background",
+    parameters: { width: 1024, height: 1024, steps: 32 }
+  });
+  assert.equal(square.parameters.width, 1024);
+  assert.equal(square.parameters.height, 1024);
+  assert.throws(() => createComputeJob({
+    task: "image", prompt: "test", parameters: { width: 512, height: 512 }
+  }), /إعدادات Z-Anime/);
 });
 
 test("managed gateway statuses distinguish queued, running, success and quota exhaustion", () => {

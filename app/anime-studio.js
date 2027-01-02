@@ -36,6 +36,7 @@ let activeImageSubmission = null;
 let activeComputeSubmission = null;
 let computeResultObjectUrl = null;
 let computeGatewayEngines = { image: false, video: false };
+let computeQuotaInfo = null;
 let toastTimer;
 
 function openDatabase() {
@@ -403,6 +404,13 @@ function isServerSetupError(error) {
     error?.status === 503;
 }
 
+function parseImageDimensions(value) {
+  const match = /^(512x768|832x1216|1024x1024)$/.exec(String(value || ""));
+  if (!match) throw new Error("اختر إحدى دقات Z-Anime المعتمدة.");
+  const [width, height] = match[1].split("x").map(Number);
+  return { width, height };
+}
+
 async function runImageGeneration() {
   const prompt = $("imagePrompt").value.trim();
   if (!prompt) return showToast("اكتب وصف الصورة أولاً.");
@@ -420,7 +428,7 @@ async function runImageGeneration() {
 
   activeImageSubmission = new AbortController();
   try {
-    const size = Number($("imageAspect").value);
+    const { width, height } = parseImageDimensions($("imageAspect").value);
     const steps = Number($("imageVariant").value);
     showImageProgress("إرسال وصف الصورة إلى ZeroGPU عبر الخادم...", "", 35);
 
@@ -432,8 +440,8 @@ async function runImageGeneration() {
       body: JSON.stringify({
         prompt,
         negativePrompt: $("imageNegativePrompt").value.trim(),
-        width: size,
-        height: size,
+        width,
+        height,
         steps,
         seed: 42
       })
@@ -801,7 +809,12 @@ function setComputeEngineState(id, accessible, stage = "") {
     pill.textContent = "غير متاح";
     return;
   }
-  pill.textContent = String(stage).toUpperCase() === "SLEEPING" ? "متاح — نائم" : "متاح";
+  const runtimeStage = String(stage).toUpperCase();
+  pill.textContent = runtimeStage === "SLEEPING"
+    ? "الوصول متاح — نائم"
+    : runtimeStage === "RUNNING"
+      ? "Space يعمل · النموذج غير مختبَر"
+      : "بيانات الوصول متاحة";
 }
 
 function updateComputeGatewayHealth(payload) {
@@ -813,12 +826,12 @@ function updateComputeGatewayHealth(payload) {
   const pill = $("computeGatewayPill");
   if (image && video) {
     pill.className = "status-pill ready";
-    pill.textContent = "المحركان متصلان";
-    $("computeGatewayMessage").textContent = "تم التحقق من صلاحية الوصول إلى محركي ZERO STUDIO الخاصين. قد يكون المحرك نائمًا؛ سيُوقظ عند أول طلب، والحصة المجانية هي التي تحدد إمكان التنفيذ.";
+    pill.textContent = "بيانات المحركين متاحة";
+    $("computeGatewayMessage").textContent = "هذا الفحص يؤكد فقط إمكانية قراءة بيانات مساحتي Space. لا يؤكد اكتمال تحميل النموذج أو جودة الصورة؛ لا نعدّ أي مهمة ناجحة إلا بعد استلام ملف صورة صالح.";
   } else if (image || video) {
     pill.className = "status-pill warning";
-    pill.textContent = "اتصال جزئي";
-    $("computeGatewayMessage").textContent = "أحد محركي GPU متاح والآخر غير متاح حاليًا. سيبقى المحرك المتاح قابلًا للاستخدام، ولن يحدث تحويل إلى خدمة مدفوعة.";
+    pill.textContent = "وصول جزئي للبيانات";
+    $("computeGatewayMessage").textContent = "يمكن قراءة بيانات Space لأحد المحركين فقط. هذا لا يؤكد أن النموذج محمّل؛ ولن يحدث أي تحويل إلى خدمة مدفوعة.";
   } else {
     pill.className = "status-pill warning";
     pill.textContent = "غير جاهز";
@@ -932,9 +945,10 @@ async function runComputeJob(event) {
   const referenceFile = task === "video" ? $("computeReferenceInput").files?.[0] || null : null;
   if (!computeGatewayEngines[task]) return showToast("محرك المهمة غير متاح حاليًا. حدّث فحص الاتصال قبل المحاولة.", 5000);
 
-  const size = Number($("computeImageSize").value);
+  let imageDimensions = { width: 832, height: 1216 };
   let job;
   try {
+    if (task === "image") imageDimensions = parseImageDimensions($("computeImageSize").value);
     job = createComputeJob({
       task,
       prompt: $("computePrompt").value,
@@ -943,7 +957,7 @@ async function runComputeJob(event) {
       projectName: state.projectName,
       referenceFile,
       parameters: task === "image"
-        ? { width: size, height: size, steps: Number($("computeImageSteps").value), seed: Math.floor(Math.random() * 2147483647) }
+        ? { ...imageDimensions, steps: Number($("computeImageSteps").value), seed: Math.floor(Math.random() * 2147483647) }
         : { seed: Math.floor(Math.random() * 2147483647) }
     });
   } catch (error) {
@@ -1088,12 +1102,40 @@ function bindEvents() {
   window.addEventListener("hashchange", () => setPanel(location.hash.slice(1) || "overview"));
 }
 
+function renderComputeQuota(payload) {
+  computeQuotaInfo = payload?.ok ? payload : null;
+  const target = $("computeQuotaStatus");
+  if (!target) return;
+  if (!payload?.ok) {
+    target.textContent = payload?.message || "تعذر قراءة الحصة الفعلية من Hugging Face.";
+    target.className = "field-hint warning-text";
+    return;
+  }
+  const minutes = Math.floor(payload.remainingSeconds / 60);
+  const seconds = Math.floor(payload.remainingSeconds % 60);
+  const totalMinutes = Math.floor(payload.baseSeconds / 60);
+  let message = `رصيد ZeroGPU: ${minutes} دقيقة و${seconds} ثانية متبقية من أصل ${totalMinutes} دقيقة.`;
+  if (payload.resetsAt) {
+    const date = new Date(payload.resetsAt);
+    if (!Number.isNaN(date.getTime())) message += " | موعد التجديد: " + date.toLocaleString();
+  } else {
+    message += " | لم يحدد المزود موعد التجديد بعد.";
+  }
+  target.textContent = message;
+  target.className = payload.remainingSeconds > 0 ? "field-hint" : "field-hint warning-text";
+}
+
 async function checkServerConnection() {
   const statusText = $("serverAuthStatusText");
+  const quotaTarget = $("computeQuotaStatus");
   try {
-    const response = await fetch(`${GENERATION_API}?task=health`, { cache: "no-store" });
-    const result = await response.json();
+    const [healthResponse, quotaResponse] = await Promise.all([
+      fetch(`${GENERATION_API}?task=health`, { cache: "no-store" }),
+      fetch(`${GENERATION_API}?task=quota`, { cache: "no-store" })
+    ]);
+    const [result, quota] = await Promise.all([healthResponse.json(), quotaResponse.json()]);
     updateComputeGatewayHealth(result);
+    renderComputeQuota(quota);
     if (statusText) {
       statusText.textContent = result.privateSpacesAccessible
         ? "تم التحقق من محركي ZERO STUDIO الخاصين. المصادقة محفوظة على الخادم ولا تحتاج إلى إدخال أي رمز."
@@ -1103,6 +1145,7 @@ async function checkServerConnection() {
     }
   } catch {
     updateComputeGatewayHealth({ configured: false, message: "تعذر الوصول إلى بوابة GPU. لم يبدأ أي توليد." });
+    if (quotaTarget) quotaTarget.textContent = "تعذر قراءة رصيد ZeroGPU حالياً.";
     if (statusText) statusText.textContent = "تعذر فحص خادم ZERO STUDIO. لم يبدأ أي توليد.";
   }
 }

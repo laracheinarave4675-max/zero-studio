@@ -6,6 +6,7 @@ const { File } = require("node:buffer");
 const IMAGE_SPACE = "Laracheina/zero-studio-z-anime-image";
 const VIDEO_SPACE = "Laracheina/zero-studio-anime-video";
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
+const MAX_OUTPUT_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_PROMPT_LENGTH = 3000;
 const MAX_NEGATIVE_PROMPT_LENGTH = 1500;
 let gradioModulePromise;
@@ -54,11 +55,35 @@ async function getGradioModule() {
   return gradioModulePromise;
 }
 
+async function inspectImageGradioAccess(token) {
+  const { Client } = await getGradioModule();
+  const client = await Client.connect(IMAGE_SPACE, { token });
+  const apiInfo = await client.view_api();
+  const endpointNames = Object.keys(apiInfo?.named_endpoints || {});
+  const imageEndpointAvailable = endpointNames.some(
+    name => (name.startsWith("/") ? name.slice(1) : name) === "generate_image"
+  );
+  return {
+    authenticated: true,
+    spaceConnected: true,
+    imageEndpointAvailable,
+    namedEndpointCount: endpointNames.length
+  };
+}
+
 function safePrompt(value, maxLength, required) {
   if (typeof value !== "string") return null;
   const result = value.trim();
   if ((required && !result) || result.length > maxLength) return null;
   return result;
+}
+
+function detectImageMime(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 12) return null;
+  if (buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return "image/jpeg";
+  if (buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP") return "image/webp";
+  return null;
 }
 
 function decodeImageDataUrl(value) {
@@ -149,16 +174,32 @@ async function streamPrivateFile(res, fileInfo, token, task) {
   }
 
   const upstreamType = String(response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-  let contentType;
+
   if (task === "image") {
-    contentType = ["image/png", "image/jpeg", "image/webp"].includes(upstreamType)
-      ? upstreamType
-      : (/\.png(?:$|\?)/i.test(fileInfo.name) ? "image/png" :
-         /\.jpe?g(?:$|\?)/i.test(fileInfo.name) ? "image/jpeg" : "image/webp");
-  } else {
-    contentType = upstreamType === "video/mp4" ? upstreamType : "video/mp4";
+    const declaredSize = Number(response.headers.get("content-length") || 0);
+    if (declaredSize > MAX_OUTPUT_IMAGE_BYTES) {
+      await response.body.cancel().catch(() => {});
+      throw new Error("generated_image_exceeds_size_limit");
+    }
+    const imageBytes = Buffer.from(await response.arrayBuffer());
+    const actualType = detectImageMime(imageBytes);
+    if (!imageBytes.length || imageBytes.length > MAX_OUTPUT_IMAGE_BYTES || !actualType) {
+      throw new Error("generated_image_signature_invalid");
+    }
+    res.status(200);
+    res.setHeader("Content-Type", actualType);
+    res.setHeader("Content-Length", String(imageBytes.length));
+    res.setHeader("Cache-Control", "no-store, max-age=0");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Content-Disposition", "inline; filename=\"zero-studio-anime" +
+      (actualType === "image/png" ? ".png" : actualType === "image/jpeg" ? ".jpg" : ".webp") + "\"");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Zero-Studio-Source", IMAGE_SPACE);
+    res.end(imageBytes);
+    return;
   }
 
+  const contentType = upstreamType === "video/mp4" ? upstreamType : "video/mp4";
   res.status(200);
   res.setHeader("Content-Type", contentType);
   res.setHeader("Cache-Control", "no-store, max-age=0");
@@ -177,6 +218,114 @@ async function streamPrivateFile(res, fileInfo, token, task) {
 
 module.exports = async function handler(req, res) {
   const task = String(req.query?.task || "").trim();
+
+  if (req.method === "GET" && task === "quota") {
+    const token = String(process.env.HF_TOKEN || "").trim();
+    if (!token) {
+      return json(res, 503, {
+        ok: false,
+        diagnostic: "zero-gpu-quota",
+        error: "server_secret_missing",
+        message: "لا يوجد HF_TOKEN في بيئة Preview."
+      });
+    }
+    try {
+      const response = await fetch("https://huggingface.co/api/spaces/zero-gpu/quota", {
+        method: "GET",
+        headers: { Authorization: "Bearer " + token },
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(12000)
+      });
+      if (response.status === 401 || response.status === 403) {
+        return json(res, response.status, {
+          ok: false,
+          diagnostic: "zero-gpu-quota",
+          error: "quota_read_permission_missing",
+          message: "الرمز يستطيع الوصول إلى Space، لكنه لا يملك صلاحية قراءة بيانات الحصة. يلزم تفعيل Billing > Read billing usage and payment method status."
+        });
+      }
+      if (!response.ok) {
+        return json(res, 502, {
+          ok: false,
+          diagnostic: "zero-gpu-quota",
+          error: "quota_endpoint_unavailable",
+          message: "تعذر قراءة رصيد ZeroGPU من Hugging Face."
+        });
+      }
+      const data = await response.json();
+      const baseSeconds = Number(data.base);
+      const remainingSeconds = Number(data.current ?? data.remaining);
+      if (!Number.isFinite(baseSeconds) || !Number.isFinite(remainingSeconds)) {
+        return json(res, 502, {
+          ok: false,
+          diagnostic: "zero-gpu-quota",
+          error: "quota_response_invalid",
+          message: "أعاد Hugging Face بيانات حصة غير مكتملة."
+        });
+      }
+      return json(res, 200, {
+        ok: true,
+        diagnostic: "zero-gpu-quota",
+        baseSeconds,
+        remainingSeconds: Math.max(0, remainingSeconds),
+        usedSeconds: Math.max(0, baseSeconds - remainingSeconds),
+        resetsAt: data.resetsAt ?? data.resets_at ?? null,
+        overquotaUsedSeconds: Number(data.overquotaUsed ?? data.overquota_used ?? 0),
+        inferenceStarted: false,
+        paidFallback: false
+      });
+    } catch {
+      return json(res, 502, {
+        ok: false,
+        diagnostic: "zero-gpu-quota",
+        error: "quota_network_error",
+        message: "تعذر الاتصال بخدمة قراءة الحصة. لم يبدأ أي توليد."
+      });
+    }
+  }
+
+  if (req.method === "GET" && task === "diagnostic") {
+    const token = String(process.env.HF_TOKEN || "").trim();
+    if (!token) {
+      return json(res, 503, {
+        ok: false,
+        diagnostic: "gradio-auth",
+        authenticated: false,
+        error: "server_secret_missing",
+        message: "لا يوجد سر HF_TOKEN في نطاق Preview الحالي."
+      });
+    }
+    try {
+      const access = await inspectImageGradioAccess(token);
+      return json(res, access.imageEndpointAvailable ? 200 : 502, {
+        ok: access.imageEndpointAvailable,
+        diagnostic: "gradio-auth",
+        ...access,
+        inferenceStarted: false,
+        paidFallback: false,
+        message: access.imageEndpointAvailable
+          ? "نجح الرمز في الاتصال بواجهة Gradio الخاصة، وظهر endpoint الخاص بتوليد الصور. لم يبدأ أي توليد."
+          : "قبل Gradio الرمز، لكن endpoint الخاص بتوليد الصور غير ظاهر في واجهة Space."
+      });
+    } catch (error) {
+      const detail = String(error?.message || error || "").toLowerCase();
+      const rejected = /401|403|unauthori[sz]ed|forbidden|invalid token|authentication/.test(detail);
+      return json(res, rejected ? 401 : 502, {
+        ok: false,
+        diagnostic: "gradio-auth",
+        authenticated: !rejected ? null : false,
+        spaceConnected: false,
+        error: rejected ? "hf_token_rejected_by_gradio" : "gradio_connection_failed",
+        errorType: String(error?.name || "Error").slice(0, 60),
+        inferenceStarted: false,
+        paidFallback: false,
+        message: rejected
+          ? "رفضت واجهة Gradio رمز الوصول. صلاحية قراءة بيانات Space لا تكفي لهذا الاتصال."
+          : "تعذر إكمال فحص Gradio. لم يبدأ توليد ولم تُستهلك حصة GPU."
+      });
+    }
+  }
 
   if (req.method === "GET") {
     const token = String(process.env.HF_TOKEN || "").trim();
@@ -228,9 +377,10 @@ module.exports = async function handler(req, res) {
       imageEngine,
       videoEngine,
       paidFallback: false,
+      verification: "space-metadata-only",
       message: privateSpacesAccessible
-        ? "تم التحقق من صلاحية الوصول إلى محركي ZERO STUDIO الخاصين. لم يبدأ أي توليد."
-        : "تعذر التحقق من الوصول إلى أحد المحركين الخاصين. لم يبدأ أي توليد."
+        ? "يمكن للخادم قراءة بيانات مساحتي Space الخاصتين. هذا الفحص لا يثبت اكتمال تحميل النموذج أو جودة ناتج التوليد."
+        : "تعذر التحقق من الوصول إلى بيانات إحدى مساحتي Space. لم يبدأ أي توليد."
     });
   }
 
@@ -280,7 +430,8 @@ module.exports = async function handler(req, res) {
       const width = Number(input.width);
       const height = Number(input.height);
       const steps = Number(input.steps);
-      if (![512, 768].includes(width) || height !== width || ![20, 24, 28, 32].includes(steps)) {
+      const supportedImageSizes = new Set(["512x768", "832x1216", "1024x1024"]);
+      if (!supportedImageSizes.has(`${width}x${height}`) || ![28, 32, 40].includes(steps)) {
         return json(res, 400, {
           ok: false,
           error: "invalid_image_settings",
@@ -350,6 +501,8 @@ module.exports = async function handler(req, res) {
     });
   }
 };
+
+module.exports._test = Object.freeze({ detectImageMime });
 
 module.exports.config = {
   api: {

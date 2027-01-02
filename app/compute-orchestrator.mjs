@@ -50,12 +50,13 @@ export function createComputeJob({
   }
   const model = COMPUTE_MODEL_BY_TASK[task];
   const defaults = task === "image"
-    ? { width: 512, height: 512, steps: 20, guidanceScale: 4.0, seed: 42 }
+    ? { width: 832, height: 1216, steps: 32, guidanceScale: 4.0, seed: 42 }
     : { width: 832, height: 480, frames: 49, fps: 16, steps: 4, guidanceScale: 1.0, seed: 42 };
   const merged = { ...defaults, ...parameters };
   if (task === "image") {
-    if (![512, 768].includes(merged.width) || merged.height !== merged.width ||
-        ![20, 24, 28, 32].includes(merged.steps) ||
+    const supportedImageSizes = new Set(["512x768", "832x1216", "1024x1024"]);
+    if (!supportedImageSizes.has(`${merged.width}x${merged.height}`) ||
+        ![28, 32, 40].includes(merged.steps) ||
         !Number.isFinite(merged.guidanceScale) || merged.guidanceScale < 3 || merged.guidanceScale > 5) {
       throw new Error("إعدادات Z-Anime غير مدعومة.");
     }
