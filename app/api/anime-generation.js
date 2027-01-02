@@ -219,6 +219,72 @@ async function streamPrivateFile(res, fileInfo, token, task) {
 module.exports = async function handler(req, res) {
   const task = String(req.query?.task || "").trim();
 
+  if (req.method === "GET" && task === "quota") {
+    const token = String(process.env.HF_TOKEN || "").trim();
+    if (!token) {
+      return json(res, 503, {
+        ok: false,
+        diagnostic: "zero-gpu-quota",
+        error: "server_secret_missing",
+        message: "لا يوجد HF_TOKEN في بيئة Preview."
+      });
+    }
+    try {
+      const response = await fetch("https://huggingface.co/api/spaces/zero-gpu/quota", {
+        method: "GET",
+        headers: { Authorization: "Bearer " + token },
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(12000)
+      });
+      if (response.status === 401 || response.status === 403) {
+        return json(res, response.status, {
+          ok: false,
+          diagnostic: "zero-gpu-quota",
+          error: "quota_read_permission_missing",
+          message: "الرمز يستطيع الوصول إلى Space، لكنه لا يملك صلاحية قراءة بيانات الحصة. يلزم تفعيل Billing > Read billing usage and payment method status."
+        });
+      }
+      if (!response.ok) {
+        return json(res, 502, {
+          ok: false,
+          diagnostic: "zero-gpu-quota",
+          error: "quota_endpoint_unavailable",
+          message: "تعذر قراءة رصيد ZeroGPU من Hugging Face."
+        });
+      }
+      const data = await response.json();
+      const baseSeconds = Number(data.base);
+      const remainingSeconds = Number(data.current ?? data.remaining);
+      if (!Number.isFinite(baseSeconds) || !Number.isFinite(remainingSeconds)) {
+        return json(res, 502, {
+          ok: false,
+          diagnostic: "zero-gpu-quota",
+          error: "quota_response_invalid",
+          message: "أعاد Hugging Face بيانات حصة غير مكتملة."
+        });
+      }
+      return json(res, 200, {
+        ok: true,
+        diagnostic: "zero-gpu-quota",
+        baseSeconds,
+        remainingSeconds: Math.max(0, remainingSeconds),
+        usedSeconds: Math.max(0, baseSeconds - remainingSeconds),
+        resetsAt: data.resetsAt ?? data.resets_at ?? null,
+        overquotaUsedSeconds: Number(data.overquotaUsed ?? data.overquota_used ?? 0),
+        inferenceStarted: false,
+        paidFallback: false
+      });
+    } catch {
+      return json(res, 502, {
+        ok: false,
+        diagnostic: "zero-gpu-quota",
+        error: "quota_network_error",
+        message: "تعذر الاتصال بخدمة قراءة الحصة. لم يبدأ أي توليد."
+      });
+    }
+  }
+
   if (req.method === "GET" && task === "diagnostic") {
     const token = String(process.env.HF_TOKEN || "").trim();
     if (!token) {
