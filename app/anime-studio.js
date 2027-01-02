@@ -8,8 +8,6 @@ import {
 } from "./anime-studio-core.mjs";
 import {
   createComputeJob,
-  buildComputeJobArchive,
-  importComputeResult,
   upsertComputeJob,
   computeJobStatusLabel
 } from "./compute-orchestrator.mjs";
@@ -35,6 +33,9 @@ let currentVideo = null;
 let currentImage = null;
 let activeSubmission = null;
 let activeImageSubmission = null;
+let activeComputeSubmission = null;
+let computeResultObjectUrl = null;
+let computeGatewayEngines = { image: false, video: false };
 let toastTimer;
 
 function openDatabase() {
@@ -801,13 +802,68 @@ function updateComputeProviderLinks() {
   $("computePlatformLink").textContent = isKaggle ? "فتح Kaggle ↗" : "فتح Google Colab ↗";
 }
 
+function updateComputeTaskControls() {
+  const task = $("computeTask").value;
+  const isImage = task === "image";
+  $("computeImageOptions").hidden = !isImage;
+  $("computeReferenceField").hidden = isImage;
+  $("computePrompt").maxLength = isImage ? 3000 : 2000;
+  $("computeNegativePrompt").maxLength = isImage ? 1500 : 1000;
+  $("computePrompt").placeholder = isImage
+    ? "اكتب وصف الشخصية أو الخلفية أو اللقطة..."
+    : "اكتب وصف الحركة المطلوبة واتجاه الحركة والكاميرا...";
+  $("computeModelSummary").textContent = isImage
+    ? "Z-Anime · SeeSee21/Z-Anime · ZeroGPU خاص"
+    : "AnimeGen I2V · Wan 2.2 · ZeroGPU خاص";
+  $("runComputeJobButton").disabled = Boolean(activeComputeSubmission) || !computeGatewayEngines[task];
+}
+
+function setComputeProgress(title, message, visible = true) {
+  $("computeProgress").hidden = !visible;
+  $("computeProgressTitle").textContent = title;
+  $("computeProgressText").textContent = message;
+}
+
+function setComputeEngineState(id, accessible, stage = "") {
+  const pill = $(id);
+  pill.className = "status-pill " + (accessible ? "ready" : "warning");
+  if (!accessible) {
+    pill.textContent = "غير متاح";
+    return;
+  }
+  pill.textContent = String(stage).toUpperCase() === "SLEEPING" ? "متاح — نائم" : "متاح";
+}
+
+function updateComputeGatewayHealth(payload) {
+  const image = Boolean(payload?.imageEngine?.accessible);
+  const video = Boolean(payload?.videoEngine?.accessible);
+  computeGatewayEngines = { image, video };
+  setComputeEngineState("computeImageEngineState", image, payload?.imageEngine?.stage);
+  setComputeEngineState("computeVideoEngineState", video, payload?.videoEngine?.stage);
+  const pill = $("computeGatewayPill");
+  if (image && video) {
+    pill.className = "status-pill ready";
+    pill.textContent = "المحركان متصلان";
+    $("computeGatewayMessage").textContent = "تم التحقق من صلاحية الوصول إلى محركي ZERO STUDIO الخاصين. قد يكون المحرك نائمًا؛ سيُوقظ عند أول طلب، والحصة المجانية هي التي تحدد إمكان التنفيذ.";
+  } else if (image || video) {
+    pill.className = "status-pill warning";
+    pill.textContent = "اتصال جزئي";
+    $("computeGatewayMessage").textContent = "أحد محركي GPU متاح والآخر غير متاح حاليًا. سيبقى المحرك المتاح قابلًا للاستخدام، ولن يحدث تحويل إلى خدمة مدفوعة.";
+  } else {
+    pill.className = "status-pill warning";
+    pill.textContent = "غير جاهز";
+    $("computeGatewayMessage").textContent = payload?.message || "تعذر التحقق من الوصول إلى المحركات الخاصة. لم يبدأ أي توليد.";
+  }
+  $("runComputeJobButton").disabled = Boolean(activeComputeSubmission) || !computeGatewayEngines[$("computeTask").value];
+}
+
 function renderComputeJobs() {
   const root = $("computeJobsList");
   const jobs = Array.isArray(state.computeJobs) ? state.computeJobs : [];
   $("computeJobCount").textContent = jobs.length;
   if (!jobs.length) {
     root.className = "empty-state";
-    root.innerHTML = '<div class="empty-icon">⌘</div><strong>لا توجد مهام بعد</strong><p>أنشئ حزمة مهمة لتظهر هنا، ثم حدّث حالتها بعد تشغيلها في الدفتر.</p>';
+    root.innerHTML = '<div class="empty-icon">⌘</div><strong>لا توجد مهام بعد</strong><p>ستظهر هنا كل مهمة ترسلها إلى محركات ZERO STUDIO.</p>';
     return;
   }
   root.className = "compute-job-list";
@@ -822,147 +878,183 @@ function renderComputeJobs() {
     const description = document.createElement("small");
     description.textContent = String(job.prompt || "").slice(0, 150);
     const meta = document.createElement("small");
-    const provider = job.provider === "colab" ? "Google Colab" : "Kaggle";
-    meta.textContent = provider + " · " + new Date(job.createdAt || Date.now()).toLocaleString() + " · " + computeJobStatusLabel(job.status);
+    meta.textContent = "بوابة ZERO STUDIO · " + new Date(job.createdAt || Date.now()).toLocaleString() + " · " + computeJobStatusLabel(job.status);
     details.append(title, description, meta);
-    row.append(details);
-    if (job.status === "prepared") {
-      const mark = document.createElement("button");
-      mark.className = "small-button";
-      mark.type = "button";
-      mark.textContent = "بدأت تشغيلها";
-      mark.addEventListener("click", () => {
-        state.computeJobs = upsertComputeJob(state.computeJobs, job, { status: "running_external" });
-        persistState();
-        renderComputeJobs();
-      });
-      row.append(mark);
-    } else if (job.status === "running_external") {
-      const status = document.createElement("span");
-      status.className = "status-pill pending";
-      status.textContent = "بانتظار استيراد ZIP";
-      row.append(status);
-    } else if (job.status === "imported") {
-      const status = document.createElement("span");
-      status.className = "status-pill ready";
-      status.textContent = "مستورد";
-      row.append(status);
+    if (job.errorMessage) {
+      const error = document.createElement("small");
+      error.textContent = String(job.errorMessage).slice(0,220);
+      error.className = "compute-job-error";
+      details.append(error);
     }
+    row.append(details);
+    const status = document.createElement("span");
+    status.className = "status-pill " + (
+      job.status === "succeeded" ? "ready" :
+      job.status === "quota_exhausted" || job.status === "failed" ? "warning" : "pending"
+    );
+    status.textContent = computeJobStatusLabel(job.status);
+    row.append(status);
     root.append(row);
   }
 }
 
-function downloadComputeArchive(bytes, fileName) {
-  const blob = new Blob([bytes], { type: "application/zip" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = fileName;
-  document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
+function showComputeResult(blob, task) {
+  if (computeResultObjectUrl) URL.revokeObjectURL(computeResultObjectUrl);
+  computeResultObjectUrl = URL.createObjectURL(blob);
+  const root = $("computeResultPreview");
+  root.replaceChildren();
+  const media = document.createElement(task === "video" ? "video" : "img");
+  if (task === "video") {
+    media.controls = true;
+    media.playsInline = true;
+    media.preload = "metadata";
+  } else {
+    media.alt = "نتيجة Z-Anime — قيد المراجعة";
+    media.loading = "eager";
+  }
+  media.src = computeResultObjectUrl;
+  root.append(media);
+  root.hidden = false;
+  $("computeResultSummary").hidden = false;
+  $("computeResultSummary").textContent = "حُفظ الأصل في مكتبة المشروع تلقائيًا. راجع الصورة أو المقطع قبل اعتماده في الإنتاج.";
 }
 
-async function createAndDownloadComputeJob(event) {
+async function saveComputeOutput(job, blob, fileName) {
+  const isVideo = job.task === "video";
+  const createdAt = new Date().toISOString();
+  const assetId = makeId(isVideo ? "compute-video" : "compute-image");
+  const fileId = makeId("compute-file");
+  await saveBlob({ id: fileId, blob, name: fileName, type: blob.type, createdAt });
+  const asset = {
+    id: assetId,
+    fileId,
+    type: isVideo ? "video" : "image",
+    name: isVideo ? "مقطع AnimeGen" : "صورة Z-Anime",
+    source: "ZERO STUDIO private ZeroGPU gateway",
+    model: job.model.id,
+    prompt: job.prompt,
+    createdAt,
+    persistence: "local-indexeddb",
+    approval: "pending-human-review",
+    computeJobId: job.id,
+    computeEnvironment: { provider: "huggingface-zero-gpu", paidFallback: false }
+  };
+  state.assets.unshift(asset);
+  if (isVideo) {
+    state.shots.push({ id: makeId("shot"), assetId, name: asset.name, prompt: job.prompt, createdAt });
+  }
+  state.computeJobs = upsertComputeJob(state.computeJobs, job, {
+    status: "succeeded",
+    completedAt: createdAt,
+    outputAssetId: assetId
+  });
+  persistState();
+  await renderAssets();
+  renderShots();
+  renderComputeJobs();
+  showComputeResult(blob, job.task);
+}
+
+async function runComputeJob(event) {
   event.preventDefault();
+  if (activeComputeSubmission || activeSubmission || activeImageSubmission) return showToast("هناك مهمة توليد أخرى قيد التنفيذ.");
   const task = $("computeTask").value;
-  const provider = $("computeProvider").value;
   const referenceFile = task === "video" ? $("computeReferenceInput").files?.[0] || null : null;
+  if (!computeGatewayEngines[task]) return showToast("محرك المهمة غير متاح حاليًا. حدّث فحص الاتصال قبل المحاولة.", 5000);
+
   const size = Number($("computeImageSize").value);
-  const parameters = task === "image"
-    ? { width: size, height: size, steps: Number($("computeImageSteps").value), seed: 42 }
-    : { seed: 42 };
+  let job;
   try {
-    const job = createComputeJob({
+    job = createComputeJob({
       task,
       prompt: $("computePrompt").value,
       negativePrompt: $("computeNegativePrompt").value,
-      provider,
+      provider: "zero-studio-gateway",
       projectName: state.projectName,
       referenceFile,
-      parameters
+      parameters: task === "image"
+        ? { width: size, height: size, steps: Number($("computeImageSteps").value), seed: Math.floor(Math.random() * 2147483647) }
+        : { seed: Math.floor(Math.random() * 2147483647) }
     });
-    const archive = await buildComputeJobArchive(job, referenceFile);
-    state.computeJobs = upsertComputeJob(state.computeJobs, {
-      id: job.id,
-      task,
-      provider,
-      prompt: job.prompt,
-      model: job.model.id,
-      createdAt: job.createdAt,
-      status: "prepared"
-    });
-    persistState();
-    renderComputeJobs();
-    downloadComputeArchive(archive, "zero-studio-job-" + job.id + ".zip");
-    showToast("تم تجهيز حزمة المهمة. افتح الدفتر المناسب ونفّذها يدويًا.");
   } catch (error) {
-    showToast(String(error?.message || error), 5200);
+    return showToast(String(error?.message || error), 5200);
   }
-}
 
-async function importComputeResultFile(event) {
-  const file = event.target.files?.[0] || null;
-  event.target.value = "";
-  if (!file) return;
-  if (file.size <= 0 || file.size > 220 * 1024 * 1024) {
-    return showToast("حجم حزمة النتائج يجب ألا يتجاوز 220MB.", 5200);
-  }
+  activeComputeSubmission = new AbortController();
+  const runButton = $("runComputeJobButton");
+  runButton.disabled = true;
+  const queuedJob = { ...job, provider: "zero-studio-gateway", status: "queued" };
+  state.computeJobs = upsertComputeJob(state.computeJobs, queuedJob);
+  persistState();
+  renderComputeJobs();
+  $("computeResultPreview").hidden = true;
+  $("computeResultSummary").hidden = true;
+  setComputeProgress("أُرسلت المهمة إلى بوابة GPU", "ينتظر الطلب دوره في طابور ZeroGPU الخاص بالمشروع…");
+
   try {
-    const result = await importComputeResult(file, state.computeJobs);
-    const manifest = result.manifest;
-    const job = state.computeJobs.find(item => item.id === manifest.jobId);
-    if (!job) throw new Error("لم نعثر على المهمة الأصلية في سجل هذا المشروع.");
-    if (job.status === "imported") throw new Error("تم استيراد نتيجة هذه المهمة من قبل.");
-    if (job.task !== manifest.task) throw new Error("نوع النتيجة لا يطابق نوع المهمة الأصلية.");
-    const isVideo = manifest.task === "video";
-    const id = makeId(isVideo ? "compute-video" : "compute-image");
-    const fileId = makeId("compute-file");
-    const createdAt = manifest.completedAt || new Date().toISOString();
-    await saveBlob({
-      id: fileId,
-      blob: result.blob,
-      name: result.fileName,
-      type: result.blob.type,
-      createdAt
-    });
-    const asset = {
-      id,
-      fileId,
-      type: isVideo ? "video" : "image",
-      name: isVideo ? "مقطع AnimeGen مستورد" : "صورة Z-Anime مستوردة",
-      source: "ZERO COMPUTE · " + (job.provider === "colab" ? "Google Colab" : "Kaggle"),
-      model: manifest.model?.id || job.model,
-      prompt: manifest.prompt || job.prompt,
-      createdAt,
-      persistence: "local-indexeddb",
-      computeJobId: job.id,
-      computeMetrics: manifest.metrics || {},
-      computeEnvironment: manifest.environment || {}
-    };
-    state.assets.unshift(asset);
-    if (isVideo) {
-      state.shots.push({
-        id: makeId("shot"),
-        assetId: id,
-        name: asset.name,
-        prompt: asset.prompt,
-        createdAt
-      });
+    const body = { prompt: job.prompt, negativePrompt: job.negativePrompt, seed: job.parameters.seed };
+    if (task === "image") {
+      body.width = job.parameters.width;
+      body.height = job.parameters.height;
+      body.steps = job.parameters.steps;
+    } else {
+      setComputeProgress("تجهيز صورة التحريك", "نضغط الصورة المرجعية ثم نرسلها إلى محرك AnimeGen…");
+      body.imageDataUrl = await fileToDataUrl(referenceFile);
     }
-    state.computeJobs = upsertComputeJob(state.computeJobs, job, {
-      status: "imported",
-      importedAt: createdAt,
-      outputAssetId: id
+
+    state.computeJobs = upsertComputeJob(state.computeJobs, queuedJob, { status: "running" });
+    persistState();
+    renderComputeJobs();
+    setComputeProgress(
+      "يجري التوليد على GPU",
+      task === "image"
+        ? "Z-Anime يعالج وصف الصورة. قد ينتظر الطلب في طابور المحرك قبل بدء التوليد…"
+        : "AnimeGen يعالج الصورة المرجعية ويُنشئ مقطعًا قصيرًا. قد تستغرق المهمة وقتًا أطول…"
+    );
+
+    const response = await fetch(GENERATION_API + "?task=" + encodeURIComponent(task), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+      signal: activeComputeSubmission.signal,
+      body: JSON.stringify(body)
+    });
+    if (!response.ok) throw await parseApiError(response);
+    const blob = await response.blob();
+    const maxBytes = task === "image" ? 20 * 1024 * 1024 : 150 * 1024 * 1024;
+    const validType = task === "image"
+      ? ["image/png", "image/jpeg", "image/webp"].includes(blob.type)
+      : blob.type === "video/mp4";
+    if (!blob.size || blob.size > maxBytes || !validType) throw new Error("أعاد المحرك ملفًا غير صالح أو أكبر من الحد المسموح.");
+    const disposition = response.headers.get("content-disposition") || "";
+    const fileName = disposition.match(/filename="?([^";]+)"?/)?.[1] ||
+      (task === "video" ? "zero-studio-anime.mp4" : "zero-studio-anime.png");
+    await saveComputeOutput(queuedJob, blob, fileName);
+    setComputeProgress("اكتملت المهمة", "تم حفظ النتيجة في مكتبة المشروع. راجعها قبل اعتمادها.", false);
+    showToast("اكتمل التوليد وحُفظ الأصل داخل ZERO STUDIO.");
+  } catch (error) {
+    const quota = isQuotaError(error);
+    const status = quota ? "quota_exhausted" : "failed";
+    state.computeJobs = upsertComputeJob(state.computeJobs, queuedJob, {
+      status,
+      errorMessage: String(error?.message || error).slice(0, 260),
+      failedAt: new Date().toISOString()
     });
     persistState();
-    await renderAssets();
-    renderShots();
     renderComputeJobs();
-    showToast("تم التحقق من النتيجة واستيراد الملف إلى مكتبة الأصول.");
-  } catch (error) {
-    showToast(String(error?.message || error), 6000);
+    setComputeProgress(
+      quota ? "انتهت الحصة المجانية" : "تعذر إكمال المهمة",
+      quota
+        ? "لم يبدأ مزود مدفوع. احتُفظ بالمهمة في السجل ويمكن إعادة المحاولة عند تجدد الحصة."
+        : String(error?.message || error).slice(0, 260),
+      true
+    );
+    showToast(quota
+      ? "انتهت حصة ZeroGPU المجانية. لم يتم استدعاء أي خدمة مدفوعة."
+      : String(error?.message || error), 6500);
+  } finally {
+    activeComputeSubmission = null;
+    runButton.disabled = !computeGatewayEngines[$("computeTask").value];
   }
 }
 
@@ -1021,24 +1113,27 @@ function bindEvents() {
   $("downloadVideoButton").addEventListener("click", downloadCurrentVideo);
   $("saveClipToLibraryButton").addEventListener("click", saveCurrentClip);
   $("computeTask").addEventListener("change", updateComputeTaskControls);
-  $("computeProvider").addEventListener("change", updateComputeProviderLinks);
-  $("computeJobForm").addEventListener("submit", createAndDownloadComputeJob);
-  $("computeResultInput").addEventListener("change", importComputeResultFile);
+  $("computeJobForm").addEventListener("submit", runComputeJob);
   $("exportProjectButton").addEventListener("click", exportProject);
   window.addEventListener("hashchange", () => setPanel(location.hash.slice(1) || "overview"));
 }
 
 async function checkServerConnection() {
   const statusText = $("serverAuthStatusText");
-  if (!statusText) return;
   try {
     const response = await fetch(`${GENERATION_API}?task=health`, { cache: "no-store" });
     const result = await response.json();
-    statusText.textContent = result.configured
-      ? "المصادقة مخفية على خادم Vercel. لا تحتاج إلى إدخال أي رمز هنا."
-      : "ينقص إعداد HF_TOKEN في بيئة Preview على Vercel. بعد إضافته، لن تحتاج إلى إدخاله في التطبيق مرة أخرى.";
+    updateComputeGatewayHealth(result);
+    if (statusText) {
+      statusText.textContent = result.privateSpacesAccessible
+        ? "تم التحقق من محركي ZERO STUDIO الخاصين. المصادقة محفوظة على الخادم ولا تحتاج إلى إدخال أي رمز."
+        : result.configured
+          ? "رمز الخادم موجود، لكن الوصول إلى أحد محركي GPU الخاصين غير متاح حاليًا."
+          : "لم يُضبط رمز الوصول لمحركات ZERO STUDIO الخاصة في بيئة Preview.";
+    }
   } catch {
-    statusText.textContent = "تعذر فحص إعداد الخادم حالياً. لا يوجد أي رمز في المتصفح.";
+    updateComputeGatewayHealth({ configured: false, message: "تعذر الوصول إلى بوابة GPU. لم يبدأ أي توليد." });
+    if (statusText) statusText.textContent = "تعذر فحص خادم ZERO STUDIO. لم يبدأ أي توليد.";
   }
 }
 
@@ -1048,7 +1143,6 @@ async function init() {
   updateCounters();
   await Promise.all([renderCharacters(), renderAssets()]);
   updateComputeTaskControls();
-  updateComputeProviderLinks();
   renderComputeJobs();
   checkServerConnection();
   updateImageButton();

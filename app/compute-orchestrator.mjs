@@ -25,13 +25,13 @@ export function createComputeJob({
   task,
   prompt,
   negativePrompt = "",
-  provider = "kaggle",
+  provider = "zero-studio-gateway",
   projectName = "مشروع جديد",
   referenceFile = null,
   parameters = {}
 } = {}) {
   if (!["image", "video"].includes(task)) throw new Error("اختر مهمة صور أو فيديو.");
-  if (!["kaggle", "colab"].includes(provider)) throw new Error("مزود الحوسبة غير مدعوم.");
+  if (!["zero-studio-gateway", "kaggle", "colab"].includes(provider)) throw new Error("مزود الحوسبة غير مدعوم.");
   const cleanPrompt = String(prompt ?? "").trim();
   const cleanNegative = String(negativePrompt ?? "").trim();
   const promptLimit = task === "image" ? 3000 : 2000;
@@ -98,6 +98,10 @@ export function upsertComputeJob(jobs, job, patch = {}) {
 export function computeJobStatusLabel(status) {
   return ({
     prepared: "حزمة المهمة جاهزة",
+    queued: "في انتظار GPU",
+    running: "يجري التنفيذ على GPU",
+    succeeded: "اكتمل — راجع النتيجة",
+    quota_exhausted: "انتهت حصة GPU المجانية",
     running_external: "قيد التنفيذ في الدفتر السحابي",
     imported: "تم استيراد النتيجة",
     failed: "تعذر تنفيذ المهمة"

@@ -140,7 +140,7 @@ async function streamPrivateFile(res, fileInfo, token, task) {
     method: "GET",
     headers: { Authorization: "Bearer " + token },
     redirect: "follow",
-    signal: AbortSignal.timeout(60000)
+    signal: AbortSignal.timeout(180000)
   });
   if (!response.ok || !response.body) {
     const error = new Error("private_output_fetch_failed_" + response.status);
@@ -179,12 +179,58 @@ module.exports = async function handler(req, res) {
   const task = String(req.query?.task || "").trim();
 
   if (req.method === "GET") {
+    const token = String(process.env.HF_TOKEN || "").trim();
+    if (!token) {
+      return json(res, 200, {
+        ok: false,
+        configured: false,
+        privateSpacesAccessible: false,
+        authentication: "server-side",
+        provider: "huggingface-zero-gpu",
+        paidFallback: false,
+        message: "لم يُضبط رمز الوصول إلى مساحات ZERO STUDIO الخاصة في بيئة Preview."
+      });
+    }
+
+    async function inspectSpace(spaceId) {
+      try {
+        const path = spaceId.split("/").map(encodeURIComponent).join("/");
+        const response = await fetch("https://huggingface.co/api/spaces/" + path, {
+          method: "GET",
+          headers: { Authorization: "Bearer " + token },
+          cache: "no-store",
+          redirect: "error",
+          signal: AbortSignal.timeout(12000)
+        });
+        if (!response.ok) return { accessible: false, stage: "unavailable", hardware: "zero-a10g" };
+        const payload = await response.json().catch(() => ({}));
+        return {
+          accessible: true,
+          stage: String(payload.runtime?.stage || "unknown"),
+          hardware: String(payload.runtime?.hardware?.requested || "zero-a10g")
+        };
+      } catch {
+        return { accessible: false, stage: "unavailable", hardware: "zero-a10g" };
+      }
+    }
+
+    const [imageEngine, videoEngine] = await Promise.all([
+      inspectSpace(IMAGE_SPACE),
+      inspectSpace(VIDEO_SPACE)
+    ]);
+    const privateSpacesAccessible = imageEngine.accessible && videoEngine.accessible;
     return json(res, 200, {
-      ok: true,
-      configured: Boolean(String(process.env.HF_TOKEN || "").trim()),
+      ok: imageEngine.accessible || videoEngine.accessible,
+      configured: true,
+      privateSpacesAccessible,
       authentication: "server-side",
-      provider: "huggingface-private-spaces",
-      paidFallback: false
+      provider: "huggingface-zero-gpu",
+      imageEngine,
+      videoEngine,
+      paidFallback: false,
+      message: privateSpacesAccessible
+        ? "تم التحقق من صلاحية الوصول إلى محركي ZERO STUDIO الخاصين. لم يبدأ أي توليد."
+        : "تعذر التحقق من الوصول إلى أحد المحركين الخاصين. لم يبدأ أي توليد."
     });
   }
 
@@ -211,10 +257,10 @@ module.exports = async function handler(req, res) {
   }
 
   const input = req.body && typeof req.body === "object" ? req.body : {};
-  const prompt = safePrompt(input.prompt, task === "image" ? MAX_PROMPT_LENGTH : 700, true);
+  const prompt = safePrompt(input.prompt, task === "image" ? MAX_PROMPT_LENGTH : 2000, true);
   const negativePrompt = safePrompt(
     input.negativePrompt ?? "",
-    task === "image" ? MAX_NEGATIVE_PROMPT_LENGTH : 400,
+    task === "image" ? MAX_NEGATIVE_PROMPT_LENGTH : 1000,
     false
   );
   if (!prompt || negativePrompt === null) {
@@ -234,7 +280,7 @@ module.exports = async function handler(req, res) {
       const width = Number(input.width);
       const height = Number(input.height);
       const steps = Number(input.steps);
-      if (![512, 768].includes(width) || height !== width || ![20, 24, 28].includes(steps)) {
+      if (![512, 768].includes(width) || height !== width || ![20, 24, 28, 32].includes(steps)) {
         return json(res, 400, {
           ok: false,
           error: "invalid_image_settings",
@@ -307,7 +353,7 @@ module.exports = async function handler(req, res) {
 
 module.exports.config = {
   api: {
-    bodyParser: { sizeLimit: "4mb" },
+    bodyParser: { sizeLimit: "6mb" },
     responseLimit: false
   },
   maxDuration: 300
