@@ -57,6 +57,8 @@ test("health check verifies both private Space metadata endpoints without starti
     assert.equal(res.statusCode, 200);
     assert.equal(res.payload.configured, true);
     assert.equal(res.payload.privateSpacesAccessible, true);
+    assert.equal(res.payload.verification, "space-metadata-only");
+    assert.match(res.payload.message, /لا يثبت اكتمال تحميل النموذج/);
     assert.equal(res.payload.imageEngine.stage, "SLEEPING");
     assert.equal(res.payload.videoEngine.hardware, "zero-a10g");
     assert.equal(res.payload.paidFallback, false);
@@ -69,6 +71,19 @@ test("health check verifies both private Space metadata endpoints without starti
     if (previousToken === undefined) delete process.env.HF_TOKEN;
     else process.env.HF_TOKEN = previousToken;
   }
+});
+
+test("image signature validation rejects non-image payloads and detects real image formats", () => {
+  const { detectImageMime } = handler._test;
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  const webp = Buffer.from("RIFF0000WEBP", "ascii");
+  const html = Buffer.from("<html>not an image</html>");
+  assert.equal(detectImageMime(png), "image/png");
+  assert.equal(detectImageMime(jpeg), "image/jpeg");
+  assert.equal(detectImageMime(webp), "image/webp");
+  assert.equal(detectImageMime(html), null);
+  assert.equal(detectImageMime(Buffer.alloc(0)), null);
 });
 
 test("generation POST rejects an unapproved origin before loading the model client", async () => {
