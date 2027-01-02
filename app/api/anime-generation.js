@@ -55,6 +55,22 @@ async function getGradioModule() {
   return gradioModulePromise;
 }
 
+async function inspectImageGradioAccess(token) {
+  const { Client } = await getGradioModule();
+  const client = await Client.connect(IMAGE_SPACE, { token });
+  const apiInfo = await client.view_api();
+  const endpointNames = Object.keys(apiInfo?.named_endpoints || {});
+  const imageEndpointAvailable = endpointNames.some(
+    name => name.replace(/^\\//, "") === "generate_image"
+  );
+  return {
+    authenticated: true,
+    spaceConnected: true,
+    imageEndpointAvailable,
+    namedEndpointCount: endpointNames.length
+  };
+}
+
 function safePrompt(value, maxLength, required) {
   if (typeof value !== "string") return null;
   const result = value.trim();
