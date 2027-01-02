@@ -403,6 +403,15 @@ function isServerSetupError(error) {
     error?.status === 503;
 }
 
+function parseImageDimensions(value) {
+  const match = /^(512|768)x(512|768)$/.exec(String(value || ""));
+  if (!match) throw new Error("اختر دقة صورة مدعومة.");
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  if (width * height > 768 * 768) throw new Error("أبعاد الصورة تتجاوز حد الاختبار المجاني.");
+  return { width, height };
+}
+
 async function runImageGeneration() {
   const prompt = $("imagePrompt").value.trim();
   if (!prompt) return showToast("اكتب وصف الصورة أولاً.");
@@ -420,7 +429,7 @@ async function runImageGeneration() {
 
   activeImageSubmission = new AbortController();
   try {
-    const size = Number($("imageAspect").value);
+    const { width, height } = parseImageDimensions($("imageAspect").value);
     const steps = Number($("imageVariant").value);
     showImageProgress("إرسال وصف الصورة إلى ZeroGPU عبر الخادم...", "", 35);
 
@@ -432,8 +441,8 @@ async function runImageGeneration() {
       body: JSON.stringify({
         prompt,
         negativePrompt: $("imageNegativePrompt").value.trim(),
-        width: size,
-        height: size,
+        width,
+        height,
         steps,
         seed: 42
       })
@@ -801,7 +810,12 @@ function setComputeEngineState(id, accessible, stage = "") {
     pill.textContent = "غير متاح";
     return;
   }
-  pill.textContent = String(stage).toUpperCase() === "SLEEPING" ? "متاح — نائم" : "متاح";
+  const runtimeStage = String(stage).toUpperCase();
+  pill.textContent = runtimeStage === "SLEEPING"
+    ? "الوصول متاح — نائم"
+    : runtimeStage === "RUNNING"
+      ? "Space يعمل · النموذج غير مختبَر"
+      : "بيانات الوصول متاحة";
 }
 
 function updateComputeGatewayHealth(payload) {
@@ -813,12 +827,12 @@ function updateComputeGatewayHealth(payload) {
   const pill = $("computeGatewayPill");
   if (image && video) {
     pill.className = "status-pill ready";
-    pill.textContent = "المحركان متصلان";
-    $("computeGatewayMessage").textContent = "تم التحقق من صلاحية الوصول إلى محركي ZERO STUDIO الخاصين. قد يكون المحرك نائمًا؛ سيُوقظ عند أول طلب، والحصة المجانية هي التي تحدد إمكان التنفيذ.";
+    pill.textContent = "بيانات المحركين متاحة";
+    $("computeGatewayMessage").textContent = "هذا الفحص يؤكد فقط إمكانية قراءة بيانات مساحتي Space. لا يؤكد اكتمال تحميل النموذج أو جودة الصورة؛ لا نعدّ أي مهمة ناجحة إلا بعد استلام ملف صورة صالح.";
   } else if (image || video) {
     pill.className = "status-pill warning";
-    pill.textContent = "اتصال جزئي";
-    $("computeGatewayMessage").textContent = "أحد محركي GPU متاح والآخر غير متاح حاليًا. سيبقى المحرك المتاح قابلًا للاستخدام، ولن يحدث تحويل إلى خدمة مدفوعة.";
+    pill.textContent = "وصول جزئي للبيانات";
+    $("computeGatewayMessage").textContent = "يمكن قراءة بيانات Space لأحد المحركين فقط. هذا لا يؤكد أن النموذج محمّل؛ ولن يحدث أي تحويل إلى خدمة مدفوعة.";
   } else {
     pill.className = "status-pill warning";
     pill.textContent = "غير جاهز";
@@ -932,9 +946,10 @@ async function runComputeJob(event) {
   const referenceFile = task === "video" ? $("computeReferenceInput").files?.[0] || null : null;
   if (!computeGatewayEngines[task]) return showToast("محرك المهمة غير متاح حاليًا. حدّث فحص الاتصال قبل المحاولة.", 5000);
 
-  const size = Number($("computeImageSize").value);
+  let imageDimensions = { width: 512, height: 768 };
   let job;
   try {
+    if (task === "image") imageDimensions = parseImageDimensions($("computeImageSize").value);
     job = createComputeJob({
       task,
       prompt: $("computePrompt").value,
@@ -943,7 +958,7 @@ async function runComputeJob(event) {
       projectName: state.projectName,
       referenceFile,
       parameters: task === "image"
-        ? { width: size, height: size, steps: Number($("computeImageSteps").value), seed: Math.floor(Math.random() * 2147483647) }
+        ? { ...imageDimensions, steps: Number($("computeImageSteps").value), seed: Math.floor(Math.random() * 2147483647) }
         : { seed: Math.floor(Math.random() * 2147483647) }
     });
   } catch (error) {
