@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - feat/zero-compute-orchestrator
+      - fix/z-anime-portrait-settings
     paths:
       - "app/compute-*.mjs"
       - "app/anime-studio.js"
