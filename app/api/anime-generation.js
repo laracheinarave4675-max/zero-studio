@@ -6,6 +6,7 @@ const { File } = require("node:buffer");
 const IMAGE_SPACE = "Laracheina/zero-studio-z-anime-image";
 const VIDEO_SPACE = "Laracheina/zero-studio-anime-video";
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
+const MAX_OUTPUT_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_PROMPT_LENGTH = 3000;
 const MAX_NEGATIVE_PROMPT_LENGTH = 1500;
 let gradioModulePromise;
@@ -59,6 +60,14 @@ function safePrompt(value, maxLength, required) {
   const result = value.trim();
   if ((required && !result) || result.length > maxLength) return null;
   return result;
+}
+
+function detectImageMime(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 12) return null;
+  if (buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return "image/jpeg";
+  if (buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP") return "image/webp";
+  return null;
 }
 
 function decodeImageDataUrl(value) {
@@ -149,16 +158,32 @@ async function streamPrivateFile(res, fileInfo, token, task) {
   }
 
   const upstreamType = String(response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-  let contentType;
+
   if (task === "image") {
-    contentType = ["image/png", "image/jpeg", "image/webp"].includes(upstreamType)
-      ? upstreamType
-      : (/\.png(?:$|\?)/i.test(fileInfo.name) ? "image/png" :
-         /\.jpe?g(?:$|\?)/i.test(fileInfo.name) ? "image/jpeg" : "image/webp");
-  } else {
-    contentType = upstreamType === "video/mp4" ? upstreamType : "video/mp4";
+    const declaredSize = Number(response.headers.get("content-length") || 0);
+    if (declaredSize > MAX_OUTPUT_IMAGE_BYTES) {
+      await response.body.cancel().catch(() => {});
+      throw new Error("generated_image_exceeds_size_limit");
+    }
+    const imageBytes = Buffer.from(await response.arrayBuffer());
+    const actualType = detectImageMime(imageBytes);
+    if (!imageBytes.length || imageBytes.length > MAX_OUTPUT_IMAGE_BYTES || !actualType) {
+      throw new Error("generated_image_signature_invalid");
+    }
+    res.status(200);
+    res.setHeader("Content-Type", actualType);
+    res.setHeader("Content-Length", String(imageBytes.length));
+    res.setHeader("Cache-Control", "no-store, max-age=0");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Content-Disposition", "inline; filename=\"zero-studio-anime" +
+      (actualType === "image/png" ? ".png" : actualType === "image/jpeg" ? ".jpg" : ".webp") + "\"");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Zero-Studio-Source", IMAGE_SPACE);
+    res.end(imageBytes);
+    return;
   }
 
+  const contentType = upstreamType === "video/mp4" ? upstreamType : "video/mp4";
   res.status(200);
   res.setHeader("Content-Type", contentType);
   res.setHeader("Cache-Control", "no-store, max-age=0");
@@ -228,9 +253,10 @@ module.exports = async function handler(req, res) {
       imageEngine,
       videoEngine,
       paidFallback: false,
+      verification: "space-metadata-only",
       message: privateSpacesAccessible
-        ? "تم التحقق من صلاحية الوصول إلى محركي ZERO STUDIO الخاصين. لم يبدأ أي توليد."
-        : "تعذر التحقق من الوصول إلى أحد المحركين الخاصين. لم يبدأ أي توليد."
+        ? "يمكن للخادم قراءة بيانات مساحتي Space الخاصتين. هذا الفحص لا يثبت اكتمال تحميل النموذج أو جودة ناتج التوليد."
+        : "تعذر التحقق من الوصول إلى بيانات إحدى مساحتي Space. لم يبدأ أي توليد."
     });
   }
 
@@ -280,7 +306,8 @@ module.exports = async function handler(req, res) {
       const width = Number(input.width);
       const height = Number(input.height);
       const steps = Number(input.steps);
-      if (![512, 768].includes(width) || height !== width || ![20, 24, 28, 32].includes(steps)) {
+      if (![512, 768].includes(width) || ![512, 768].includes(height) ||
+          width * height > 768 * 768 || ![28, 32].includes(steps)) {
         return json(res, 400, {
           ok: false,
           error: "invalid_image_settings",
@@ -350,6 +377,8 @@ module.exports = async function handler(req, res) {
     });
   }
 };
+
+module.exports._test = Object.freeze({ detectImageMime });
 
 module.exports.config = {
   api: {
