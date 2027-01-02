@@ -72,8 +72,9 @@ jobs:
 
           # Pip sees Colab's preinstalled packages as already satisfied.
           env_dir = Path("/tmp/zero-studio-runtime-env")
-          venv.EnvBuilder(with_pip=True).create(env_dir)
+          venv.EnvBuilder(with_pip=False, system_site_packages=True).create(env_dir)
           python = env_dir / "bin" / "python"
+          subprocess.run([str(python), "-m", "pip", "--version"], check=True)
           constraints = Path("/tmp/zero-studio-runtime-constraints.txt")
           constraints.write_text(
               "\n".join([
@@ -163,6 +164,7 @@ jobs:
               assert "datasets==4.1.1" in source
               assert "pyarrow==23.0.1" in source
               assert "system_site_packages=True" in source
+              assert "with_pip=False" in source
               assert "only-if-needed" in source
               assert "Host GPU stack was not uninstalled or upgraded." in source
               assert "fsspec[http]>=2023.1.0,<=2025.9.0" in source
