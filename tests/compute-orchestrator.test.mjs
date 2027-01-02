@@ -16,8 +16,8 @@ test("creates an image job with the selected Z-Anime model and explicit paramete
   });
   assert.equal(job.task, "image");
   assert.equal(job.model.id, "SeeSee21/Z-Anime");
-  assert.equal(job.parameters.width, 512);
-  assert.equal(job.parameters.height, 768);
+  assert.equal(job.parameters.width, 832);
+  assert.equal(job.parameters.height, 1216);
   assert.equal(job.parameters.steps, 32);
   assert.equal(job.requestedProvider, "colab");
 });
@@ -53,15 +53,23 @@ test("managed ZERO STUDIO gateway is the default compute provider", () => {
   assert.equal(job.requestedProvider, "zero-studio-gateway");
 });
 
-test("Z-Anime accepts a portrait 512x768 output at 28 or 32 steps", () => {
+test("Z-Anime accepts the model-author portrait and square presets", () => {
   const portrait = createComputeJob({
-    task: "image",
-    prompt: "A calm anime character",
-    parameters: { width: 512, height: 768, steps: 28 }
+    task: "image", prompt: "A calm anime character",
+    parameters: { width: 832, height: 1216, steps: 40 }
   });
-  assert.equal(portrait.parameters.width, 512);
-  assert.equal(portrait.parameters.height, 768);
-  assert.equal(portrait.parameters.steps, 28);
+  assert.equal(portrait.parameters.width, 832);
+  assert.equal(portrait.parameters.height, 1216);
+  assert.equal(portrait.parameters.steps, 40);
+  const square = createComputeJob({
+    task: "image", prompt: "Anime background",
+    parameters: { width: 1024, height: 1024, steps: 32 }
+  });
+  assert.equal(square.parameters.width, 1024);
+  assert.equal(square.parameters.height, 1024);
+  assert.throws(() => createComputeJob({
+    task: "image", prompt: "test", parameters: { width: 512, height: 512 }
+  }), /إعدادات Z-Anime/);
 });
 
 test("managed gateway statuses distinguish queued, running, success and quota exhaustion", () => {
