@@ -16,6 +16,59 @@ function makeResponse() {
   };
 }
 
+test("ZeroGPU quota endpoint returns the real total, remaining seconds and reset time without inference", async () => {
+  const previousToken = process.env.HF_TOKEN;
+  const previousFetch = global.fetch;
+  process.env.HF_TOKEN = "test-only-token";
+  let requestedUrl = "";
+  global.fetch = async (url, options) => {
+    requestedUrl = String(url);
+    assert.equal(options.headers.Authorization, "Bearer test-only-token");
+    return {
+      ok: true,
+      status: 200,
+      async json() {
+        return { base: 300, current: 72, resetsAt: "2027-01-03T04:00:00Z", overquotaUsed: 0 };
+      }
+    };
+  };
+  try {
+    const res = makeResponse();
+    await handler({ method: "GET", query: { task: "quota" }, headers: {} }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.payload.ok, true);
+    assert.equal(res.payload.baseSeconds, 300);
+    assert.equal(res.payload.remainingSeconds, 72);
+    assert.equal(res.payload.usedSeconds, 228);
+    assert.equal(res.payload.resetsAt, "2027-01-03T04:00:00Z");
+    assert.equal(res.payload.inferenceStarted, false);
+    assert.ok(requestedUrl.endsWith("/api/spaces/zero-gpu/quota"));
+    assert.ok(!JSON.stringify(res.payload).includes("test-only-token"));
+  } finally {
+    global.fetch = previousFetch;
+    if (previousToken === undefined) delete process.env.HF_TOKEN;
+    else process.env.HF_TOKEN = previousToken;
+  }
+});
+
+test("ZeroGPU quota endpoint identifies a missing billing-read permission", async () => {
+  const previousToken = process.env.HF_TOKEN;
+  const previousFetch = global.fetch;
+  process.env.HF_TOKEN = "test-only-token";
+  global.fetch = async () => ({ ok: false, status: 403 });
+  try {
+    const res = makeResponse();
+    await handler({ method: "GET", query: { task: "quota" }, headers: {} }, res);
+    assert.equal(res.statusCode, 403);
+    assert.equal(res.payload.error, "quota_read_permission_missing");
+    assert.equal(res.payload.inferenceStarted, undefined);
+  } finally {
+    global.fetch = previousFetch;
+    if (previousToken === undefined) delete process.env.HF_TOKEN;
+    else process.env.HF_TOKEN = previousToken;
+  }
+});
+
 test("Gradio diagnostic reports missing Preview secret without making a connection", async () => {
   const previousToken = process.env.HF_TOKEN;
   const previousFetch = global.fetch;
