@@ -8,19 +8,27 @@ on:
     paths:
       - "app/compute-*.mjs"
       - "app/anime-studio.js"
+      - "app/index.html"
+      - "app/anime-studio.css"
+      - "app/api/anime-generation.js"
       - "compute/**"
       - "notebooks/**"
       - "scripts/build_compute_notebooks.py"
       - "tests/compute-*.test.mjs"
+      - "tests/anime-generation-api.test.mjs"
       - ".github/workflows/zero-compute-tests.yml"
   pull_request:
     paths:
       - "app/compute-*.mjs"
       - "app/anime-studio.js"
+      - "app/index.html"
+      - "app/anime-studio.css"
+      - "app/api/anime-generation.js"
       - "compute/**"
       - "notebooks/**"
       - "scripts/build_compute_notebooks.py"
       - "tests/compute-*.test.mjs"
+      - "tests/anime-generation-api.test.mjs"
       - ".github/workflows/zero-compute-tests.yml"
   workflow_dispatch:
 
@@ -135,12 +143,13 @@ jobs:
         with:
           python-version: "3.11"
       - name: Test archive and orchestrator logic
-        run: node --test tests/compute-archive.test.mjs tests/compute-orchestrator.test.mjs
+        run: node --test tests/compute-archive.test.mjs tests/compute-orchestrator.test.mjs tests/anime-generation-api.test.mjs
       - name: Check Python syntax
         run: python -m py_compile compute/zero_compute.py scripts/build_compute_notebooks.py
       - name: Check JavaScript syntax
         run: |
           node --input-type=module --check < app/anime-studio.js
+          node --check app/api/anime-generation.js
           node --check app/compute-archive.mjs
           node --check app/compute-orchestrator.mjs
           node --check app/anime-studio-core.mjs

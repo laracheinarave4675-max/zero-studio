@@ -43,3 +43,15 @@ test("job history updates status without duplicating a job", () => {
   assert.equal(second[0].status, "running_external");
   assert.equal(computeJobStatusLabel("imported"), "تم استيراد النتيجة");
 });
+
+test("managed ZERO STUDIO gateway is the default compute provider", () => {
+  const job = createComputeJob({ task: "image", prompt: "A managed gateway test" });
+  assert.equal(job.requestedProvider, "zero-studio-gateway");
+});
+
+test("managed gateway statuses distinguish queued, running, success and quota exhaustion", () => {
+  assert.equal(computeJobStatusLabel("queued"), "في انتظار GPU");
+  assert.equal(computeJobStatusLabel("running"), "يجري التنفيذ على GPU");
+  assert.equal(computeJobStatusLabel("succeeded"), "اكتمل — راجع النتيجة");
+  assert.equal(computeJobStatusLabel("quota_exhausted"), "انتهت حصة GPU المجانية");
+});

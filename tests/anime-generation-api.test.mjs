@@ -1,0 +1,96 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const handler = require("../app/api/anime-generation.js");
+
+function makeResponse() {
+  return {
+    statusCode: 200,
+    headers: {},
+    payload: null,
+    setHeader(name, value) { this.headers[name] = value; },
+    status(code) { this.statusCode = code; return this; },
+    json(payload) { this.payload = payload; return this; }
+  };
+}
+
+test("health check reports missing token without returning or requesting private data", async () => {
+  const previousToken = process.env.HF_TOKEN;
+  const previousFetch = global.fetch;
+  delete process.env.HF_TOKEN;
+  let calls = 0;
+  global.fetch = async () => { calls += 1; throw new Error("unexpected network call"); };
+  try {
+    const res = makeResponse();
+    await handler({ method: "GET", query: { task: "health" }, headers: {} }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.payload.configured, false);
+    assert.equal(res.payload.privateSpacesAccessible, false);
+    assert.equal(res.payload.paidFallback, false);
+    assert.equal(calls, 0);
+  } finally {
+    global.fetch = previousFetch;
+    if (previousToken === undefined) delete process.env.HF_TOKEN;
+    else process.env.HF_TOKEN = previousToken;
+  }
+});
+
+test("health check verifies both private Space metadata endpoints without starting inference", async () => {
+  const previousToken = process.env.HF_TOKEN;
+  const previousFetch = global.fetch;
+  process.env.HF_TOKEN = "test-only-token";
+  const requests = [];
+  global.fetch = async (url, options) => {
+    requests.push({ url: String(url), authorization: options?.headers?.Authorization });
+    return {
+      ok: true,
+      async json() {
+        return { runtime: { stage: "SLEEPING", hardware: { requested: "zero-a10g" } } };
+      }
+    };
+  };
+  try {
+    const res = makeResponse();
+    await handler({ method: "GET", query: { task: "health" }, headers: {} }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.payload.configured, true);
+    assert.equal(res.payload.privateSpacesAccessible, true);
+    assert.equal(res.payload.imageEngine.stage, "SLEEPING");
+    assert.equal(res.payload.videoEngine.hardware, "zero-a10g");
+    assert.equal(res.payload.paidFallback, false);
+    assert.equal(requests.length, 2);
+    assert.ok(requests.every(item => item.authorization === "Bearer test-only-token"));
+    assert.ok(requests.every(item => item.url.includes("huggingface.co/api/spaces/")));
+    assert.ok(!JSON.stringify(res.payload).includes("test-only-token"));
+  } finally {
+    global.fetch = previousFetch;
+    if (previousToken === undefined) delete process.env.HF_TOKEN;
+    else process.env.HF_TOKEN = previousToken;
+  }
+});
+
+test("generation POST rejects an unapproved origin before loading the model client", async () => {
+  const previousToken = process.env.HF_TOKEN;
+  process.env.HF_TOKEN = "test-only-token";
+  try {
+    const res = makeResponse();
+    await handler({
+      method: "POST",
+      query: { task: "image" },
+      headers: { origin: "https://example.invalid", host: "example.invalid" },
+      body: { prompt: "A test" }
+    }, res);
+    assert.equal(res.statusCode, 403);
+    assert.equal(res.payload.error, "origin_not_allowed");
+  } finally {
+    if (previousToken === undefined) delete process.env.HF_TOKEN;
+    else process.env.HF_TOKEN = previousToken;
+  }
+});
+
+test("generation request body limit supports a compressed video image payload", () => {
+  assert.equal(handler.config.api.bodyParser.sizeLimit, "6mb");
+  assert.equal(handler.config.maxDuration, 300);
+});
