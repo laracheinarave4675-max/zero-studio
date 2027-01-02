@@ -781,36 +781,6 @@ function updateComputeTaskControls() {
   $("computeNegativePrompt").maxLength = isImage ? 1500 : 1000;
   $("computePrompt").placeholder = isImage
     ? "اكتب وصف الشخصية أو الخلفية أو اللقطة..."
-    : "اكتب الحركة المطلوبة مع وصف اتجاه الحركة والكاميرا...";
-  $("computeModelSummary").textContent = isImage
-    ? "Z-Anime · SeeSee21/Z-Anime · توليد صورة أنمي"
-    : "AnimeGen I2V · aidealab/AnimeGen-I2V · تحريك صورة إلى فيديو";
-}
-
-function updateComputeProviderLinks() {
-  const provider = $("computeProvider").value;
-  const isKaggle = provider === "kaggle";
-  $("computeNotebookTitle").textContent = isKaggle ? "دفتر Kaggle GPU" : "دفتر Google Colab GPU";
-  $("computeNotebookHelp").textContent = isKaggle
-    ? "نزّل دفتر Kaggle من مستودع المشروع، ثم ارفعه كـ Notebook جديد. ارفع ملف المهمة كـ Dataset خاصة وأضفه من Add Input."
-    : "نزّل دفتر Colab من مستودع المشروع وافتحه في Colab. فعّل GPU، ثم ارفع ملف المهمة ZIP عندما تطلب الخلية ذلك.";
-  $("computeNotebookLink").href = isKaggle
-    ? "https://github.com/laracheinarave4675-max/zero-studio/blob/feat/zero-compute-orchestrator/notebooks/zero_studio_kaggle.ipynb"
-    : "https://github.com/laracheinarave4675-max/zero-studio/blob/feat/zero-compute-orchestrator/notebooks/zero_studio_colab.ipynb";
-  $("computeNotebookLink").textContent = isKaggle ? "فتح دفتر Kaggle في GitHub ↗" : "فتح دفتر Colab في GitHub ↗";
-  $("computePlatformLink").href = isKaggle ? "https://www.kaggle.com/code" : "https://colab.research.google.com/";
-  $("computePlatformLink").textContent = isKaggle ? "فتح Kaggle ↗" : "فتح Google Colab ↗";
-}
-
-function updateComputeTaskControls() {
-  const task = $("computeTask").value;
-  const isImage = task === "image";
-  $("computeImageOptions").hidden = !isImage;
-  $("computeReferenceField").hidden = isImage;
-  $("computePrompt").maxLength = isImage ? 3000 : 2000;
-  $("computeNegativePrompt").maxLength = isImage ? 1500 : 1000;
-  $("computePrompt").placeholder = isImage
-    ? "اكتب وصف الشخصية أو الخلفية أو اللقطة..."
     : "اكتب وصف الحركة المطلوبة واتجاه الحركة والكاميرا...";
   $("computeModelSummary").textContent = isImage
     ? "Z-Anime · SeeSee21/Z-Anime · ZeroGPU خاص"
