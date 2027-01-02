@@ -68,7 +68,7 @@ jobs:
                   *[f"Requires-Dist: {item}" for item in requirements],
                   "",
               ]
-              (info / "METADATA").write_text("\\n".join(metadata), encoding="utf-8")
+              (info / "METADATA").write_text("\n".join(metadata), encoding="utf-8")
 
           # Pip sees Colab's preinstalled packages as already satisfied.
           env_dir = Path("/tmp/zero-studio-runtime-env")
@@ -76,14 +76,14 @@ jobs:
           python = env_dir / "bin" / "python"
           constraints = Path("/tmp/zero-studio-runtime-constraints.txt")
           constraints.write_text(
-              "\\n".join([
+              "\n".join([
                   "torch==2.14.1+cu130",
                   "torchvision==0.29.1",
                   "torchaudio==2.11.0",
                   "torchcodec==0.17.0",
                   "triton==3.9.0",
                   "cudf-cu13==26.12.0",
-              ]) + "\\n",
+              ]) + "\n",
               encoding="utf-8",
           )
           report = Path("/tmp/zero-studio-deps.json")
@@ -166,15 +166,16 @@ jobs:
               assert "only-if-needed" in source
               assert "Host GPU stack was not uninstalled or upgraded." in source
               assert "fsspec[http]>=2023.1.0,<=2025.9.0" in source
+              assert "BASELINE_FILE" in source
+              assert "Constraints_FILE" not in source
               assert "datasets.__version__ == \"4.1.1\"" in source
               assert "import datasets" in source
               assert "import accelerate" in source
               assert "import peft" in source
               assert "cudf-cu13" in source
               assert "huggingface_hub>=2.4.0,<3.0" in source
-              assert 'arrow_version == Version("23.0.1")' in source
-              assert 'fsspec_version <= Version("2025.9.0")' in source
-              assert "ZERO STUDIO dependency check: OK" in source
+              assert 'pyarrow.__version__ == "23.0.1"' in source
+              assert 'Version(fsspec.__version__) <= Version("2025.9.0")' in source
               assert "ZERO STUDIO isolated dependency check: OK" in source
               assert "Host PyTorch/CUDA preserved: OK" in source
           print("Notebook JSON and embedded runner checks passed.")
