@@ -404,11 +404,9 @@ function isServerSetupError(error) {
 }
 
 function parseImageDimensions(value) {
-  const match = /^(512|768)x(512|768)$/.exec(String(value || ""));
-  if (!match) throw new Error("اختر دقة صورة مدعومة.");
-  const width = Number(match[1]);
-  const height = Number(match[2]);
-  if (width * height > 768 * 768) throw new Error("أبعاد الصورة تتجاوز حد الاختبار المجاني.");
+  const match = /^(512x768|832x1216|1024x1024)$/.exec(String(value || ""));
+  if (!match) throw new Error("اختر إحدى دقات Z-Anime المعتمدة.");
+  const [width, height] = match[1].split("x").map(Number);
   return { width, height };
 }
 
@@ -946,7 +944,7 @@ async function runComputeJob(event) {
   const referenceFile = task === "video" ? $("computeReferenceInput").files?.[0] || null : null;
   if (!computeGatewayEngines[task]) return showToast("محرك المهمة غير متاح حاليًا. حدّث فحص الاتصال قبل المحاولة.", 5000);
 
-  let imageDimensions = { width: 512, height: 768 };
+  let imageDimensions = { width: 832, height: 1216 };
   let job;
   try {
     if (task === "image") imageDimensions = parseImageDimensions($("computeImageSize").value);
