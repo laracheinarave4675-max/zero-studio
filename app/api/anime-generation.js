@@ -61,7 +61,7 @@ async function inspectImageGradioAccess(token) {
   const apiInfo = await client.view_api();
   const endpointNames = Object.keys(apiInfo?.named_endpoints || {});
   const imageEndpointAvailable = endpointNames.some(
-    name => name.replace(/^\\//, "") === "generate_image"
+    name => (name.startsWith("/") ? name.slice(1) : name) === "generate_image"
   );
   return {
     authenticated: true,
