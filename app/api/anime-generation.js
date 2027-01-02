@@ -364,8 +364,8 @@ module.exports = async function handler(req, res) {
       const width = Number(input.width);
       const height = Number(input.height);
       const steps = Number(input.steps);
-      if (![512, 768].includes(width) || ![512, 768].includes(height) ||
-          width * height > 768 * 768 || ![28, 32].includes(steps)) {
+      const supportedImageSizes = new Set(["512x768", "832x1216", "1024x1024"]);
+      if (!supportedImageSizes.has(`${width}x${height}`) || ![28, 32, 40].includes(steps)) {
         return json(res, 400, {
           ok: false,
           error: "invalid_image_settings",
