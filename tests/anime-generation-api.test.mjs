@@ -16,6 +16,28 @@ function makeResponse() {
   };
 }
 
+test("Gradio diagnostic reports missing Preview secret without making a connection", async () => {
+  const previousToken = process.env.HF_TOKEN;
+  const previousFetch = global.fetch;
+  delete process.env.HF_TOKEN;
+  let calls = 0;
+  global.fetch = async () => { calls += 1; throw new Error("unexpected network call"); };
+  try {
+    const res = makeResponse();
+    await handler({ method: "GET", query: { task: "diagnostic" }, headers: {} }, res);
+    assert.equal(res.statusCode, 503);
+    assert.equal(res.payload.diagnostic, "gradio-auth");
+    assert.equal(res.payload.authenticated, false);
+    assert.equal(res.payload.error, "server_secret_missing");
+    assert.equal(res.payload.inferenceStarted, false);
+    assert.equal(calls, 0);
+  } finally {
+    global.fetch = previousFetch;
+    if (previousToken === undefined) delete process.env.HF_TOKEN;
+    else process.env.HF_TOKEN = previousToken;
+  }
+});
+
 test("health check reports missing token without returning or requesting private data", async () => {
   const previousToken = process.env.HF_TOKEN;
   const previousFetch = global.fetch;
